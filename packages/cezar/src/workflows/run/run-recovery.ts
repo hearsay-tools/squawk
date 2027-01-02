@@ -1,4 +1,4 @@
-import { recoveryOrder } from '../../core/maintenance-admission.ts';
+import { MaintenanceStateUnavailable, recoveryOrder, retryMaintenance } from '../../core/maintenance-admission.ts';
 import { convertSavedAsks, demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
@@ -132,6 +132,34 @@ function workerOpeningOwner(run: RunRecord, opening: NonNullable<RunRecord['cont
 export class RunRecovery {
   /** Adoptions of dead processes' runs, one at a time (`adoptOrphanedRun`). */
   private adoptionTail: Promise<unknown> = Promise.resolve();
+  private readonly deferredRecovery: (string | undefined)[] = [];
+  private recoveryRetry: (() => void) | undefined;
+  private recoveryDelay = 250;
+
+  private deferRecovery(familyRootId: string | undefined): void {
+    if (!this.deferredRecovery.includes(familyRootId)) this.deferredRecovery.push(familyRootId);
+    this.scheduleRecovery();
+  }
+
+  private scheduleRecovery(): void {
+    if (this.recoveryRetry || this.context.disposed() || !this.deferredRecovery.length) return;
+    if (this.recoveryDelay === 250) console.warn('[hsq] Maintenance state is unavailable; task recovery is deferred.');
+    this.recoveryRetry = retryMaintenance(() => {
+      this.recoveryRetry = undefined;
+      if (this.context.disposed()) { this.deferredRecovery.length = 0; return; }
+      if (this.peers.recoveryGate.recovering) { this.scheduleRecovery(); return; }
+      const next = this.deferredRecovery.shift();
+      void this.recover(next).catch(error => console.warn('[hsq] Deferred task recovery failed:', error))
+        .finally(() => this.scheduleRecovery());
+    }, this.recoveryDelay, false);
+    this.recoveryDelay = Math.min(this.recoveryDelay * 2, 30_000);
+  }
+
+  dispose(): void {
+    this.recoveryRetry?.();
+    this.recoveryRetry = undefined;
+    this.deferredRecovery.length = 0;
+  }
 
   constructor(
     private readonly context: RunModuleContext,
@@ -142,12 +170,12 @@ export class RunRecovery {
 
   /** Whether any recovery is in progress: one at a time (`recover`), and `pump` waits for it. */
   get recovering(): boolean {
-    return this.peers.recoveryGate.recovering;
+    return this.peers.recoveryGate.recovering || this.deferredRecovery.length > 0;
   }
 
   /** Whether a recovery in progress holds this run. */
   recoveringRun(run: RunRecord | string | undefined): boolean {
-    return this.peers.recoveryGate.recoveringRun(run);
+    return this.deferredRecovery.length > 0 || this.peers.recoveryGate.recoveringRun(run);
   }
 
   private workerStopped(runId: string): boolean {
@@ -156,10 +184,16 @@ export class RunRecovery {
 
   async recover(familyRootId?: string): Promise<void> {
     // A store that could not open (#779) knows none of its runs: recovering it would read "none".
-    if (this.context.disposed() || this.recovering || this.context.store.unavailable) return;
+    if (this.context.disposed() || this.peers.recoveryGate.recovering || this.context.store.unavailable) return;
+    try { recoveryOrder(this.context.store); } catch (error) {
+      if (!(error instanceof MaintenanceStateUnavailable)) throw error;
+      this.deferRecovery(familyRootId);
+      return;
+    }
     const inScope = (run: RunRecord) => familyRootId === undefined || familyOf(run) === familyRootId;
     let recoveredNonWorkerIds: string[] = [];
-    const completed = await this.peers.recoveryGate.withScope(familyRootId, async () => {
+    let completed: boolean;
+    try { completed = await this.peers.recoveryGate.withScope(familyRootId, async () => {
       try {
         this.peers.familyReconciler.setRecoveryFactsPending(true);
         await this.context.store.transcriptFacts.prepareRecoveryFacts(familyRootId);
@@ -172,6 +206,7 @@ export class RunRecovery {
         await this.context.store.transcriptFacts.prepareTranscriptFacts(orphanFactIds);
         if (this.context.disposed()) return false;
         this.peers.familyReconciler.setRecoveryFactsPending(false);
+        recoveryOrder(this.context.store);
         // Recovery reads the live set (#779): `listRuns()` is the runs `open` loaded by the `live`
         // column, and finished runs have nothing to recover. The orphan passes below also scan
         // `runs/*.execution.json` and indexed worker IDs.
@@ -209,8 +244,13 @@ export class RunRecovery {
       } finally {
         this.peers.familyReconciler.setRecoveryFactsPending(false);
       }
-    });
+    }); } catch (error) {
+      if (!(error instanceof MaintenanceStateUnavailable)) throw error;
+      this.deferRecovery(familyRootId);
+      return;
+    }
     if (!completed) return;
+    this.recoveryDelay = 250;
     this.peers.familyReconciler.reapDeferredScratch();
     for (const id of recoveredNonWorkerIds) {
       const current = this.context.store.getRun(id);

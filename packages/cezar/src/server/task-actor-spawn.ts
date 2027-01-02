@@ -1,4 +1,4 @@
-import { beginArrival } from '../core/maintenance-admission.ts';
+import { beginArrival, MaintenanceStateUnavailable } from '../core/maintenance-admission.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import type { z } from 'zod';
@@ -217,7 +217,12 @@ async function commitSupervisedRun(args: {
     const context = prepared?.recipe;
     const customWorkflow = (body.workflow !== undefined && body.workflow !== QUICK_TASK_WORKFLOW.name) || body.steps !== undefined;
     project.manager.setWorkerWorkspaces(workspaces.port);
-    const arrival = beginArrival(project);
+    let arrival: ReturnType<typeof beginArrival>;
+    try { arrival = beginArrival(project); }
+    catch (error) {
+      if (error instanceof MaintenanceStateUnavailable) throw new DelegationPolicyError('incompatible_state', error.message);
+      throw error;
+    }
     try {
       const worker = project.store.createOwnedRun(
         {
@@ -334,7 +339,12 @@ export async function startSupervisedTask(
   if (body.wakeLimit !== undefined) {
     throw new DelegationPolicyError('invalid_input', 'Only the user sets wakeLimit; a worker keeps the default wake-up limit');
   }
-  const arrival = beginArrival(project);
+  let arrival: ReturnType<typeof beginArrival>;
+  try { arrival = beginArrival(project); }
+  catch (error) {
+    if (error instanceof MaintenanceStateUnavailable) throw new DelegationPolicyError('incompatible_state', error.message);
+    throw error;
+  }
   try {
     return await serializedSpawn(`task-spawn:${project.id}:${caller.runId}`, async () => {
       const { actorRun, family } = spawnSource(project, caller);

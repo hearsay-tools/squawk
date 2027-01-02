@@ -183,7 +183,10 @@ export function recoveryOrder(store: object) {
   const order = new Map<string, number>();
   const home = homes.get(store);
   if (home) requireState(() => {
-    if (!lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false })) return;
+    const directory = lstatSync(join(home.state, '.maintenance'), { throwIfNoEntry: false });
+    const witness = lstatSync(join(home.state, '.maintenance-initialized'), { throwIfNoEntry: false });
+    if (!directory && !witness) return;
+    if (!directory || !witness) throw new Error('Missing maintenance database or witness');
     transaction([home.state], ([gate]) => {
       for (const { id } of gate!.db.prepare('SELECT id FROM queue_order ORDER BY sequence').all()) order.set(String(id), order.size + 1);
     });
@@ -224,8 +227,9 @@ export function confirmArrival(store: object, id: string): void {
 
 /** A blocked dispatcher may be headless. Keep the retry referenced until cancellation or
  * disposal. This is a notification fallback only: time never authorizes dispatch. */
-export function retryMaintenance(recheck: () => void): () => void {
-  const timer = setTimeout(recheck, 250);
+export function retryMaintenance(recheck: () => void, delay = 250, keepAlive = true): () => void {
+  const timer = setTimeout(recheck, delay);
+  if (!keepAlive) timer.unref();
   return () => clearTimeout(timer);
 }
 

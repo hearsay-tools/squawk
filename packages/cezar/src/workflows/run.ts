@@ -1,4 +1,4 @@
-import { beginArrival, registerAdmission, retireArrival, setAdmissionPort } from '../core/maintenance-admission.ts';
+import { beginArrival, MaintenanceStateUnavailable, registerAdmission, retireArrival, setAdmissionPort } from '../core/maintenance-admission.ts';
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { CardForgeServices, CardSubmitOptions } from '../core/card-kind-registry.ts';
@@ -325,6 +325,7 @@ export class RunManager {
     this.#modules.autoResumeScheduler.dispose();
     this.#lastPublishedExecutionEnd.clear();
     this.#active.clear();
+    this.#modules.recovery.dispose();
     this.#modules.line.dispose();
     this.#modules.memory.dispose();
     this.#modules.worktreeAutosave.dispose();
@@ -705,7 +706,12 @@ export class RunManager {
     }
     try {
       this.#store.maintenance.confirm(runId);
-      const arrival = beginArrival(this.#context);
+      let arrival: ReturnType<typeof beginArrival>;
+      try { arrival = beginArrival(this.#context); }
+      catch (error) {
+        if (error instanceof MaintenanceStateUnavailable) return { ok: false, error: error.message };
+        throw error;
+      }
       try {
         const priorLive = !!record && isLiveRecord(record);
         const result = this.#modules.continuationAcceptance.admitContinuation(runId, opts, deferForCapacity, conversation, arrival.closed);

@@ -1,4 +1,4 @@
-import { beginArrival, confirmArrival } from '../core/maintenance-admission.ts';
+import { beginArrival, confirmArrival, MaintenanceStateUnavailable } from '../core/maintenance-admission.ts';
 import type { Home } from '../home/home.ts';
 /**
  * The option resolution behind `POST /runs` (hearsay-tools/cezarion#1635).
@@ -228,7 +228,12 @@ export async function startOperatorRun(
     resolveWorkspaceProfile: ProfileResolver;
   },
 ): Promise<{ run: RunRecord; status: 200 | 201 } | StartRunRefusal> {
-  const arrival = beginArrival({ home: deps.home, store: project.store });
+  let arrival: ReturnType<typeof beginArrival>;
+  try { arrival = beginArrival({ home: deps.home, store: project.store }); }
+  catch (error) {
+    if (error instanceof MaintenanceStateUnavailable) return { error: error.message, status: 409 };
+    throw error;
+  }
   try {
     const normalized = normalizeOperatorStartOptions(parsedBody);
     if ('error' in normalized) return normalized;
@@ -258,6 +263,7 @@ export async function startOperatorRun(
       return launchRun(manager, workflow, startRunInput(body), clientRequest);
     } catch (error) {
       if (error instanceof TaskOptionError) return { error: error.message, status: 400 };
+      if (error instanceof MaintenanceStateUnavailable) return { error: error.message, status: 409 };
       throw error;
     }
   } finally { arrival.release(); }
