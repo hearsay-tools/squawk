@@ -114,7 +114,7 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
     `Use Squawk workers for work that needs its own worktree, its own commits or a lifecycle Squawk tracks.`,
     `Also use a Squawk worker when the task needs a model available only through another runner, even if the work is research or analysis.`,
     ...(allowNativeSubagents ? [`Native subagents need no Squawk worker, worktree, collection or destruction.`] : []),
-    `Prefer the session task_* tools (task_start, task_list, task_status, task_wait, task_send, task_result, task_log, task_diff, task_stop, task_remove) or ${taskCmd}; the thin ${workerCmd} CLI over the same task API is also available (commands return JSON).`,
+    `Prefer the session task_* tools (task_start, task_list, task_status, task_wait, task_send, task_result, task_history_search, task_history_read, task_diff, task_stop, task_remove) or ${taskCmd}; the thin ${workerCmd} CLI over the same task API is also available (commands return JSON).`,
     `By default, omit --runner, --model and --effort so the worker inherits your active runner, account, model and effort.`,
     `Only when a task requires a different runner, model or effort, use ${discoverCmd} runners, then ${discoverCmd} models --runner=<name> before choosing one.`,
     `Discovery lists host default-account runner status, enablement, model IDs and advertised per-model effortLevels. An empty effortLevels list advertises no levels; absent metadata means support is unknown. When overrides are allowed and effortLevels is nonempty, choose an explicit --effort level for the task from that list. Do not leave effort on auto by habit. Do not guess supported levels or override locked native settings.`,

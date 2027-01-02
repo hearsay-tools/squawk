@@ -22,12 +22,13 @@ async function connect(env: NodeJS.ProcessEnv) {
 // A trigger line names a situation, never the schema. Exceptions: research task 77dfb5c4 tested
 // the squawk_ask trigger that names its context field (hearsay-tools/cezarion#1458), and squawk_wait's
 // `for` parameter shares the ordinary English preposition ("waiting on CI for a PR"), as
-// squawk_report's `next` shares the word of "next week" in the schedule tool's line.
+// squawk_report's `next` shares the word of "next week" in the schedule tool's line, and the
+// history tools' `after` the preposition of "after it answers" in the squawk_wait line.
 function expectNoSchemaKeyIn(instructions: string, env: NodeJS.ProcessEnv) {
   for (const { definition } of squawkTools(env)) {
     const keys = Object.keys(definition.inputSchema.properties ?? {})
       .filter(key => !((definition.name === 'squawk_ask' || definition.name === 'squawk_action') && key === 'context') && !(definition.name === 'squawk_wait' && key === 'for')
-        && !(definition.name === 'squawk_report' && key === 'next'));
+        && !(definition.name === 'squawk_report' && key === 'next') && !(/_history_(?:search|read)$/.test(definition.name) && key === 'after'));
     for (const key of keys) expect(instructions).not.toMatch(new RegExp(`\\b${key}\\b`));
   }
 }
@@ -61,7 +62,7 @@ describe('squawk-session MCP server instructions', () => {
     const session = await connect({ ...env, HSQ_AUTOMATIONS: '0' });
     try {
       const preview = listed ? ['squawk_preview_serve', 'squawk_preview_stop'] : [];
-      expect((await session.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', ...preview]);
+      expect((await session.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_history_search', 'squawk_history_read', ...preview]);
       const instructions = session.client.getInstructions()!;
       expect(instructions).toContain('- squawk_wait: load when you are waiting on CI for a PR or on a background job you started, or want to re-check something later; end your turn after it answers.');
       if (listed) expect(instructions).toContain('- squawk_preview_serve: load when you have started, or are about to start, a web server the user should click through.');
@@ -97,7 +98,7 @@ describe('squawk-session MCP server instructions', () => {
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
     try {
-      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report']);
+      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_history_search', 'squawk_history_read']);
       expect(await client.callTool({ name: 'squawk_preview_serve', arguments: { command: 'vite', port: 5173 } })).toEqual({ isError: true, content: [{ type: 'text', text: 'Unknown tool' }] });
     } finally { await client.close(); await server.close(); }
   });
@@ -137,7 +138,7 @@ describe('squawk-session MCP server instructions', () => {
   it.each([undefined, '', '1', 'true', 'false'])('lists schedule tools by default: %j', async (value) => {
     const on = await connect(value === undefined ? {} : { HSQ_AUTOMATIONS: value });
     try {
-      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+      expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_history_search', 'squawk_history_read', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
     } finally { await on.close(); }
   });
 
@@ -183,11 +184,14 @@ describe('squawk-session MCP server instructions', () => {
         'squawk_done',
         'squawk_action',
         'squawk_report',
+        'squawk_history_search',
+        'squawk_history_read',
         'squawk_preview_serve',
         'squawk_preview_stop',
         'task_wait',
         'task_status',
-        'task_log',
+        'task_history_search',
+        'task_history_read',
         'task_diff',
         'task_result',
         'task_send',
@@ -216,7 +220,7 @@ describe('squawk-session MCP server instructions', () => {
     const off = await connect({ HSQ_AUTOMATIONS: '0' });
     try {
       const names = (await off.client.listTools()).tools.map(tool => tool.name);
-      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_preview_serve', 'squawk_preview_stop']);
+      expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_history_search', 'squawk_history_read', 'squawk_preview_serve', 'squawk_preview_stop']);
     } finally { await off.close(); }
   });
 

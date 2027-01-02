@@ -374,6 +374,39 @@ Read it with `hsq task brief <task-id>`, `task_status` with `includeBrief: true`
 `GET /api/v1/p/:projectId/runs/:id/brief`. An active task can read its own brief and the brief of a
 worker it may inspect. It cannot read the brief of its parent or of a peer.
 
+## Search and read a conversation
+
+An agent can search and read the original messages of a task, those of earlier sessions included
+(hearsay-tools/squawk#6369):
+
+| Target | Find text | Read messages |
+| --- | --- | --- |
+| Its own task, no ID | `squawk_history_search` | `squawk_history_read` |
+| A worker it may inspect, by ID or code | `task_history_search` | `task_history_read` |
+
+The tools return the first prompt, user messages, the agent's replies and questions, and messages
+from other agents, each once and with its speaker. Squawk's own notices stay out. With
+`includeTools: true` they also return tool calls, tool results and errors. They never return
+private reasoning, nested agent output or the contents of attachments.
+
+Each message has a number, counted from the start of the task, that never changes. Search looks for
+literal text in any letter case and returns short excerpts with these numbers. Read takes `around`,
+`before` or `after` a number. Without one it returns the latest messages.
+
+| Limit | Default | Maximum |
+| --- | --- | --- |
+| Matches in one search | 20 | 50 |
+| Characters of text in one read | 8,000 | 50,000 |
+
+Each answer has `history.state`. `incomplete` means that saved messages can be missing, and
+`unavailable` that the saved history could not be read. Only with `complete` does an empty search
+mean that the text was never there.
+
+Squawk checks access at every call. A worker cannot read its parent, a peer or another family, and
+a message number gives no access. The `squawk_history_*` tools also work when workers and messaging
+are off. In agent sessions these tools replace `task_log`. It stays for MCP clients outside Squawk,
+and as `hsq task log`.
+
 ## Collect and review results
 
 Collection acknowledges the result. It does not accept or merge the work. Review the patch and

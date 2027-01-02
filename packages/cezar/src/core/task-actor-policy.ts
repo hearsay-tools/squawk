@@ -113,6 +113,8 @@ export const TASK_ACTOR_ALLOWED_ROUTES: readonly TaskActorRouteSpec[] = [
   { method: 'GET', path: '/runs/:id/diff' },
   { method: 'GET', path: '/runs/:id/changes' },
   { method: 'GET', path: '/runs/:id/brief' },
+  { method: 'GET', path: '/runs/:id/conversation' },
+  { method: 'GET', path: '/runs/:id/conversation/search' },
   { method: 'POST', path: '/runs' },
   { method: 'POST', path: '/runs/wait' },
   { method: 'POST', path: '/runs/cancel-wait' },
@@ -228,6 +230,20 @@ export function authorizeTaskBrief(
   requireActorRecord(caller, actorRun, projectId, 'inspect');
   if (!inspectableReceipts(actorRun, familyRecordOf(actorRun, getRun)).some(receipt => receipt.workerId === target.id)) denyTaskScope();
   requireActiveActor(actorRun);
+}
+
+/** Another task's conversation (`GET /runs/:id/conversation`, `/conversation/search`): a target the
+ *  actor may `inspect`, checked at every read. A task reads its own through its live session, so
+ *  this route refuses it. */
+export function authorizeTaskConversation(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: { id: string; run: RunRecord | undefined },
+  projectId: string,
+  getRun: Lookup,
+): asserts actorRun is RunRecord {
+  if (target.id === caller.runId) denyTaskScope();
+  authorizeTaskBrief(caller, actorRun, target, projectId, getRun);
 }
 
 /** Direct-supervisor answer to a supervised task's open `pendingAsk` (`POST /runs/:id/messages` with `askSeq`). */

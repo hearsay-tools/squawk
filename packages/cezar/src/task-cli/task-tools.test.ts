@@ -518,7 +518,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
       expect(refused.text).toContain('wakeLimit');
     }
 
-    // Session task_list, task_status, task_log, task_diff, task_send work without `project`.
+    // Session task_list, task_status, task_history_*, task_diff, task_send work without `project`.
     const listed = await callSession('task_list');
     expect(listed.isError).toBe(false);
     expect((listed.json.runs as Array<{ id: string }>).map((r) => r.id)).toContain(childId);
@@ -541,9 +541,20 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const operatorBrief = await callOperator('task_status', { project: h.projectId, id: opRunId, includeBrief: true });
     expect(operatorBrief.json).toMatchObject({ id: opRunId, brief: expect.stringContaining('> operator work') });
 
-    const log = await callSession('task_log', { id: childId });
-    expect(log.isError, log.text).toBe(false);
-    expect(log.json.id).toBe(childId);
+    // hearsay-tools/squawk#6369: a supervisor searches and reads its worker's conversation, by ID or code.
+    const found = await callSession('task_history_search', { id: `@${childCode}`, query: 'CHILD work' });
+    expect(found.isError, found.text).toBe(false);
+    expect(found.json).toMatchObject({ taskId: childId, matches: [{ number: 0, speaker: 'user' }] });
+    const page = await callSession('task_history_read', { id: childId, around: 0, includeTools: true, maxChars: 500 });
+    expect(page.isError, page.text).toBe(false);
+    expect((page.json.entries as unknown[])[0]).toMatchObject({ number: 0, text: 'child work' });
+    for (const id of [opRunId, h.parentId, randomUUID()]) {
+      expect(await callSession('task_history_read', { id, around: 0 })).toMatchObject({ isError: true, json: { code: 'denied_scope' } });
+      expect(await callSession('task_history_search', { id, query: 'work' })).toMatchObject({ isError: true, json: { code: 'denied_scope' } });
+    }
+    expect(await callSession('task_history_read', {})).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
+    expect(await callSession('task_history_read', { id: childId, around: 1, before: 2 })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
+    expect(await callSession('task_history_search', { id: childId, query: '  ' })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
 
     await until(() => h.store.getRun(childId)?.status === RUN_STATUS.waiting);
     const sent = await callSession('task_send', { id: childCode, resume: true, text: 'follow-up without project' });

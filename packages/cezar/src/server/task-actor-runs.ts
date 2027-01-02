@@ -21,6 +21,12 @@ import { ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import type { hostDiscoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
 import type { AddressOperation } from '@open-mercato/cezar-contract/run-requests';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
+import type {
+  TaskHistoryPage,
+  TaskHistoryReadRequest,
+  TaskHistorySearchRequest,
+  TaskHistorySearchResult,
+} from '@open-mercato/cezar-contract/task-history';
 import {
   TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
   taskResultAcknowledgeResponseSchema,
@@ -41,6 +47,7 @@ import {
   authorizeTaskCardAction,
   authorizeTaskCardTarget,
   authorizeTaskContinue,
+  authorizeTaskConversation,
   authorizeTaskList,
   authorizeTaskOperation,
   authorizeTaskRetainedResult,
@@ -53,6 +60,7 @@ import {
 import { catalogModelChecker, discoveredRunners, type HostDiscovery } from '../discovery/choices.ts';
 import type { Home } from '../home/home.ts';
 import { FRESH_SESSION_NOTICE, freshWorkerSession, workerObservation } from '../runs/delegation-state.ts';
+import { readConversationPage, searchConversation } from '../runs/conversation-search.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
 import {
@@ -191,6 +199,32 @@ export async function getTaskActorBrief(
   if (!actorRun && store.isUnreadable(caller.runId)) return UNREADABLE_BRIEF;
   authorizeTaskBrief(caller, actorRun, { id, run: store.getRun(id) }, project.id, runId => store.getRun(runId));
   return readTaskBriefById(project, id, projectForge);
+}
+
+/** The task whose conversation the caller may read; undefined once its record is gone. */
+function conversationTarget(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string): RunRecord | undefined {
+  const { store } = project;
+  const run = store.getRun(id);
+  authorizeTaskConversation(caller, store.getRun(caller.runId), { id, run }, project.id, runId => store.getRun(runId));
+  return run;
+}
+
+const REMOVED_CONVERSATION = { state: 'unavailable', reason: 'The task was removed with its history.' } as const;
+
+export async function searchTaskActorConversation(
+  project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string, request: TaskHistorySearchRequest, signal?: AbortSignal,
+): Promise<TaskHistorySearchResult> {
+  const run = conversationTarget(project, caller, id);
+  if (!run) return { taskId: id, history: REMOVED_CONVERSATION, matches: [] };
+  return searchConversation(project.store.claims.sourceDataDir(id), run, request, signal);
+}
+
+export async function readTaskActorConversation(
+  project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string, request: TaskHistoryReadRequest, signal?: AbortSignal,
+): Promise<TaskHistoryPage> {
+  const run = conversationTarget(project, caller, id);
+  if (!run) return { taskId: id, history: REMOVED_CONVERSATION, entries: [] };
+  return readConversationPage(project.store.claims.sourceDataDir(id), run, request, signal);
 }
 
 export async function getTaskActorHistory(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string, cursor?: string) {

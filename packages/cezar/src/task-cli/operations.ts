@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import {
   archiveFinishedResponseSchema,
@@ -409,6 +410,20 @@ export async function getTaskBrief(cockpit: Cockpit, id: string, signal?: AbortS
   const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/brief`, { signal });
   if (result.status !== 200) refuse(result);
   return typeof result.data === 'string' ? result.data : invalidResponse('brief');
+}
+
+/** One read of another task's conversation. The route resolves a code and checks access at every call. */
+export async function getTaskConversation<S extends z.ZodType>(
+  cockpit: Cockpit, id: string, path: '/conversation' | '/conversation/search', input: Record<string, string | number | boolean | undefined>, answer: S, signal?: AbortSignal,
+): Promise<z.output<S>> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined && value !== false) query.set(key, value === true ? '1' : String(value));
+  }
+  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}${path}${query.size ? `?${query}` : ''}`, { signal });
+  if (result.status !== 200) refuse(result);
+  const parsed = answer.safeParse(result.data);
+  return parsed.success ? parsed.data : invalidResponse('conversation');
 }
 
 /** `includeBrief` reads the brief first: a task may read its own brief but no other part of its own status. */

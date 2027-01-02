@@ -13,6 +13,7 @@ import {
   squawkResolveQuerySchema,
 } from '@open-mercato/cezar-contract/run-requests';
 import { createRunInputSchema, runSummariesQuerySchema } from '@open-mercato/cezar-contract/runs';
+import { taskHistoryReadQuerySchema, taskHistorySearchQuerySchema } from '@open-mercato/cezar-contract/task-history';
 import {
   taskResultParamsSchema,
   taskResultQuerySchema,
@@ -53,8 +54,10 @@ import {
   getTaskActorSummary,
   listTaskActorRuns,
   listTaskActorSummaries,
+  readTaskActorConversation,
   removeTaskActorRun,
   resolveTaskActorRunAddress,
+  searchTaskActorConversation,
   sendTaskActorMessage,
   submitTaskActorCard,
   waitTaskActorRuns,
@@ -172,6 +175,22 @@ function createTaskActorReadRoutes(briefForge: ProjectForgeResolver) {
       try {
         const brief = await getTaskActorBrief(project, c.get('caller'), addressedRunId(project, c.req.param('id')), briefForge);
         return brief.status === 200 ? c.text(brief.markdown, 200, MARKDOWN) : c.json(brief.body, brief.status);
+      } catch (error) {
+        return taskActorErrorResponse(c, error);
+      }
+    })
+    .get('/runs/:id/conversation', queryZodValidator(taskHistoryReadQuerySchema), async (c) => {
+      const project = c.get('sessionProject');
+      try {
+        return c.json(await readTaskActorConversation(project, c.get('caller'), addressedRunId(project, c.req.param('id')), c.req.valid('query'), c.req.raw.signal));
+      } catch (error) {
+        return taskActorErrorResponse(c, error);
+      }
+    })
+    .get('/runs/:id/conversation/search', queryZodValidator(taskHistorySearchQuerySchema), async (c) => {
+      const project = c.get('sessionProject');
+      try {
+        return c.json(await searchTaskActorConversation(project, c.get('caller'), addressedRunId(project, c.req.param('id')), c.req.valid('query'), c.req.raw.signal));
       } catch (error) {
         return taskActorErrorResponse(c, error);
       }

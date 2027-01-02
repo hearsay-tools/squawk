@@ -1,3 +1,4 @@
+import { userMessageText } from '../../runs/conversation-history.ts';
 import { linesFromEnd } from '../../runs/event-history.ts';
 import { openHistorySource } from '../../runs/history-file.ts';
 import type { RunEvent } from '../../runs/store.ts';
@@ -21,11 +22,6 @@ const ASSISTANT_READ = 40;
 
 function parsed(line: string): RunEvent | undefined {
   try { return JSON.parse(line) as RunEvent; } catch { return undefined; }
-}
-
-function operatorText(event: RunEvent): string {
-  if (typeof event.text === 'string' && event.text.trim()) return event.text;
-  return Array.isArray(event.images) && event.images.length ? 'Attachments without text' : '';
 }
 
 /** Some runners write the provider's error as assistant text, and then report the same error. */
@@ -54,7 +50,7 @@ async function conversationIn(lines: AsyncIterable<string>, limits: ReadLimits, 
   const operator: Said[] = [];
   const assistant: Array<Said & { v1: boolean }> = [];
   const errors: string[] = [];
-  const sentText = sent && operatorText(sent);
+  const sentText = sent && userMessageText(sent);
   const isSent = (said: string) => operator.length === 0 && said === sentText;
   let worked = false;
   let operatorBytes = 0;
@@ -67,7 +63,7 @@ async function conversationIn(lines: AsyncIterable<string>, limits: ReadLimits, 
     if (event.type === 'tool-call') worked = true;
     else if (event.type === 'error' || event.type === 'session.error') errors.push(String(event.message ?? ''));
     else if (event.type === 'user-message') {
-      const said = operatorText(event);
+      const said = userMessageText(event);
       if (!said || operatorBytes >= limits.operatorBytes || isSent(said)) continue;
       operator.push({ at: event.ts, text: said });
       operatorBytes += Buffer.byteLength(said);
