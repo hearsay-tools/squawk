@@ -64,6 +64,12 @@ describe('station page headings', () => {
     expect(screen.queryByText(/on other hosts/)).toBeNull()
   })
 
+  it('never adds other-host unread results to the combined Hangar count', () => {
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 2 } }), scopeName: 'All hosts', otherHosts: { workspace: true, inFlight: 0, needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 2 } }} station="finished" />)
+    expect(screen.getByRole('heading', { level: 1, name: '2 unread results' })).toBeTruthy()
+    expect(screen.queryByText(/on other hosts/)).toBeNull()
+  })
+
   it.each(['working', 'finished'] as const)('keeps other hosts off a project named All projects on %s', (station) => {
     const otherHosts = { workspace: false, inFlight: 1, needsYou: 0, inMotion: 1, failedUnread: 1, finishedUnread: 0 }
     render(<Fixture value={{ ...data(), scopeName: 'All projects', otherHosts }} station={station} subtitle="Live" />)

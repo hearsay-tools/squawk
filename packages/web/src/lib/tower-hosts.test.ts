@@ -7,7 +7,9 @@ import { expect, it } from 'vitest'
 
 import { projectFact, switchList } from '@/lib/project-switch-model'
 import { stationData } from '@/lib/station-data'
-import { arrivedDecision, towerScope } from '@/lib/station-model'
+import { arrivedDecision, stationsOf, towerScope } from '@/lib/station-model'
+import { bundledNavigation } from '@/test/navigation.testkit'
+import { workspaceNavItems } from '@/components/nav-items'
 import { hostFact, stableTowerHosts, towerHosts, waitingTasks, withTowerHosts } from '@/lib/tower-hosts'
 import { isCounted, towerList } from '@/routes/needs-you/tower-decisions'
 import { makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeHostsRunsIndexResponse, makeProject } from '@/test/multi-host.testkit'
@@ -130,4 +132,47 @@ it('does not announce the decisions that a host brings when it connects', () => 
   const { decisions, hosts } = withTowerHosts(stationData([LOCAL]), towerHosts(HOSTS, INDEX))!
   expect(arrivedDecision(before, { scope: towerScope(null, hosts!.live), decisions })).toBeNull()
   expect(towerScope('acme', hosts!.live)).toBe('acme')
+})
+
+it('sums unread Hangar results from live hosts only and updates when they change', () => {
+  const read = stableTowerHosts(HOSTS)
+  const index = makeHostsRunsIndexResponse({
+    hosts: [
+      makeHostRunsIndexState('build-box'),
+      makeHostRunsIndexState('lab'),
+      makeHostRunsIndexState('attic', { state: 'unreachable', stale: true }),
+      makeHostRunsIndexState('slow', { stale: true }),
+    ],
+    runs: [
+      makeHostRunEntry('build-box', 'acme', 'done-1', { status: RUN_STATUS.done, finishedAt: at(4) }),
+      makeHostRunEntry('build-box', 'acme', 'done-2', { status: RUN_STATUS.done, finishedAt: at(5) }),
+      makeHostRunEntry('build-box', 'acme', 'done-read', { status: RUN_STATUS.done, finishedAt: at(6), seenAt: at(7) }),
+      makeHostRunEntry('lab', 'acme', 'failed-1', { status: RUN_STATUS.failed, finishedAt: at(8) }),
+      makeHostRunEntry('attic', 'acme', 'offline-done', { status: RUN_STATUS.done, finishedAt: at(9) }),
+      makeHostRunEntry('slow', 'acme', 'stale-failed', { status: RUN_STATUS.failed, finishedAt: at(10) }),
+    ],
+  })
+  const first = read(index)
+  const combined = withTowerHosts(stationData([]), first)!
+  expect(combined.counts.finishedUnread).toBe(2)
+  expect(combined.counts.failedUnread).toBe(1)
+
+  // Hangar station shows the red failed count while a live host has an unread failure,
+  // and switches to the green finished count once that failure is read.
+  const items = workspaceNavItems(bundledNavigation())
+  expect(stationsOf({ items, counts: combined.counts, decisions: combined.decisions, now: 0 }).find(({ id }) => id === 'finished')?.count).toEqual({
+    value: 1, tone: 'red', words: '1 failed result unread',
+  })
+
+  const afterRead = read({
+    ...index,
+    runs: index.runs.map((run) => run.id === 'failed-1' ? { ...run, seenAt: at(9) } : run),
+  })
+  expect(afterRead).not.toBe(first)
+  const next = withTowerHosts(stationData([]), afterRead)!
+  expect(next.counts.failedUnread).toBe(0)
+  expect(next.counts.finishedUnread).toBe(2)
+  expect(stationsOf({ items, counts: next.counts, decisions: next.decisions, now: 0 }).find(({ id }) => id === 'finished')?.count).toEqual({
+    value: 2, tone: 'green', words: '2 finished results unread',
+  })
 })

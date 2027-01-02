@@ -238,8 +238,8 @@ export function AppShell(props: AppShellProps) {
     unread: countsUnread,
     incomplete: countsUnread || Boolean(nav.projects?.unread?.length && (nav.workspace || nav.projects.unread.includes(nav.currentProjectId ?? ''))),
     scopeName: nav.scopeName,
-    otherHosts: nav.local ? null : otherHostCounts(nav.projects, nav.workspace),
-  }), [countsUnread, nav.currentProjectId, nav.scopeName, nav.local, nav.projects, nav.workspace, stationData])
+    otherHosts: nav.local || nav.scopeHost === null ? null : otherHostCounts(nav.projects, nav.workspace),
+  }), [countsUnread, nav.currentProjectId, nav.scopeHost, nav.scopeName, nav.local, nav.projects, nav.workspace, stationData])
   const tabBar = showTabBar && navPending !== 'registry' ? (
     <MobileTabBar
       tabs={nav.tabs} activeTo={activeTo} workspace={nav.workspace} data={stationData} unread={countsUnread}
