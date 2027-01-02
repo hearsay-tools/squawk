@@ -125,10 +125,10 @@ describe('the shell from 768 px', () => {
     expect(bar().getByRole('button', { name: '3 tasks in other projects need you, 1 failed result unread in other projects' })).toBeTruthy()
   })
 
-  it('leaves the decisions of another host on All projects to Tower, keeps its unread results in the chip, and has no Intake', () => {
+  it('leaves the decisions and unread results of another host on All hosts to Tower and Hangar, has no elsewhere chip, and has no Intake', () => {
     const nav = switchNav({ projects: OPEN, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')], remote: { h1: { far: { ...waits(3, 2), finishedUnread: 1 } } } })
     const update = show('/working', { mobileProjects: nav, stationData: data([]) })
-    expect(bar().getByRole('button', { name: '1 finished result unread on other hosts' }).textContent).toContain('1')
+    expect(slot('elsewhere-chip')).toBeNull()
     expect([stations(), slot('tower-edge')]).toEqual([['needs-you', 'working', 'finished'], null])
     update({ stationData: data(['a']) })
     expect(slot('tower-edge')).not.toBeNull()

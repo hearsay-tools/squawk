@@ -201,16 +201,16 @@ describe('the elsewhere chip', () => {
     expect(elsewhereSignal(undefined, null)).toBeNull()
   })
 
-  it('has only the unread results of the other hosts on All projects, where Tower counts their decisions', () => {
+  it('is absent on All hosts, where Tower and Hangar count every live host', () => {
     const here = { here: signal({ needsYou: 3, finishedUnread: 4 }) }
-    expect(elsewhereSignal(nav(here, { alpha: signal({ needsYou: 2, failedUnread: 1, finishedUnread: 1 }) }), null)).toEqual({ needsYou: 0, failedUnread: 1, finishedUnread: 1 })
+    expect(elsewhereSignal(nav(here, { alpha: signal({ needsYou: 2, failedUnread: 1, finishedUnread: 1 }) }), null)).toBeNull()
     expect(elsewhereSignal(nav(here, { alpha: signal({ needsYou: 2 }) }), null)).toBeNull()
   })
 
-  it('still counts the decisions of the other servers on All projects of a remote host, which lists only its own', () => {
+  it('still counts the decisions and unread results of the other servers on All projects of a remote host, which lists only its own', () => {
     setApiBaseUrl('/api/v1/hosts/beta')
     try {
-      expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal({ needsYou: 2 }) }), null)).toEqual({ needsYou: 2, failedUnread: 0, finishedUnread: 0 })
+      expect(elsewhereSignal(nav({ here: signal({ needsYou: 3 }) }, { alpha: signal({ needsYou: 2, failedUnread: 1, finishedUnread: 2 }) }), null)).toEqual({ needsYou: 2, failedUnread: 1, finishedUnread: 2 })
     } finally {
       setApiBaseUrl('')
     }

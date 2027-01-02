@@ -231,15 +231,15 @@ export interface ElsewhereSignal {
 
 /**
  * The elsewhere chip. On a project: every other project and connected host. On All projects
- * (`projectId` null): the other hosts only, because the stations already count the open one. Tower on
- * All projects of this server counts the decisions of the hosts too, so there the chip has only
- * their unread results.
+ * (`projectId` null) of a remote host: the other hosts only, because the stations already count
+ * the open one. On All hosts (`projectId` null on this server): absent, because Tower and Hangar
+ * already count every live host.
  * Null when nothing there waits or is unread, and while activity is unknown.
  */
 export function elsewhereSignal(nav: MobileProjectNav | null | undefined, projectId: string | null): ElsewhereSignal | null {
+  if (projectId === null && getActiveHostId() === null) return null
   const signal = scopedSignal(nav, projectId === null ? { kind: 'otherHosts' } : { kind: 'elsewhere', except: projectId })
-  if (!signal) return null
-  return attentionCounts(projectId === null && getActiveHostId() === null ? { ...signal, needsYou: 0 } : signal)
+  return signal ? attentionCounts(signal) : null
 }
 
 /** The counts the elsewhere chip and the project switch draw. Null when all are zero. */
