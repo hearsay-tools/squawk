@@ -564,6 +564,30 @@ describe('the review_threads card', () => {
       expect(inputs()[0]).not.toMatch(/agentReply|"threadId":"[AB]"/);
     });
 
+    it('recovers only private returns when queued notices outlive the closed cards', async () => {
+      const { id } = await attach(payload(['A']));
+      await submit(id, values({ A: 'return' }));
+      const old = store.getRun(run.id)!.agentInputs![0]!;
+      const legacy = (data: string) => {
+        const cardId = randomUUID();
+        const text = `Supervisor card "Review" (review_threads, id: ${cardId}) was submitted by the operator: post agentReply and resolve\nOutcome data: ${data}`;
+        return { ...old, id: cardOutcomeNoticeId(run.id, cardId), text };
+      };
+      const resolve = { threadId: 'B', outcome: 'resolve', agentReply: 'Public reply' };
+      const mixed = legacy(JSON.stringify({ threads: [resolve, { threadId: 'C', outcome: 'return', operatorNote: 'Private note' }] }));
+      const unrelated = { ...mixed, id: randomUUID() };
+      const delivered = legacy('invalid');
+      const unread = legacy(JSON.stringify({ threads: [resolve] }));
+      store.updateRun(run.id, { cards: [] });
+      store.commitAgentInputs(run.id, [legacy(JSON.stringify({ threads: [resolve] })), legacy('invalid'), mixed, unrelated, delivered, unread]);
+      store.commitOutcome(run.id, { kind: 'delivered', inputIds: [delivered.id], at: old.createdAt });
+      store.commitOutcome(run.id, { kind: 'delivered', inputIds: [unread.id], at: old.createdAt, awaitingRead: true });
+      restart();
+      expect(cards()).toEqual([]);
+      expect(inputs()).toEqual([expect.stringContaining('Private note'), unrelated.text, delivered.text]);
+      expect(inputs()[0]).not.toMatch(/agentReply|Public reply|"threadId":"B"/);
+    });
+
     it('respects Leave across restart until the thread changes', async () => {
       const { id } = await attach(payload(['A']));
       await submit(id, values({ A: 'leave' }));

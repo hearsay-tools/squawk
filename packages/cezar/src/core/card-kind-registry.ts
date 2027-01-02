@@ -191,7 +191,7 @@ export interface CardKindDefinition<
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
   checkCreate?(input: TInput, ctx: CardCreateContext): Promise<CardCreateCheck> | CardCreateCheck;
   /** Project a persisted outcome for agent delivery, including on recovery. Null suppresses it. */
-  agentOutcome?(card: SupervisorCard): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | null;
+  agentOutcome?(card: Pick<SupervisorCard, 'pr' | 'outcomeData'>): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | null;
   readonly sweep?: CardSweep;
   /** Re-run by the card sweep on each open card; two `blocked` reads in a row clear the card. */
   checkOpen?(card: SupervisorCard, ctx: CardOpenCheckContext): Promise<CardOpenCheck>;

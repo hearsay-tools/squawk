@@ -9,16 +9,31 @@ import { closeCards, stripDeliveryPending, type CardExit } from './card-exits.ts
  * `workflows/run/card-helpers.ts` so `runs/` stays free of `workflows/` imports.
  */
 
-export function formatCardOutcomeText(card: SupervisorCard): string {
+type OutcomeNotice = Pick<SupervisorCard, 'id' | 'kind' | 'title' | 'resolvedBy' | 'pr' | 'outcomeSummary' | 'outcomeData'>;
+const OUTCOME_DATA = '\nOutcome data: ';
+
+/** A queued notice may outlive the closed card. Trust only a header bound to this run and notice ID.
+ * Never carry the old summary forward: it may be an instruction to write to GitHub. */
+export function readPrunedOutcome(runId: string, noticeId: string, text: string): OutcomeNotice | undefined {
+  if (!text.startsWith('Supervisor card "')) return;
+  for (const match of text.matchAll(/" \(([\w-]+), id: ([a-f0-9-]{36})\) was submitted by the (operator|supervisor): /gi)) {
+    const [, kind, id, who] = match;
+    if (!kind || !id || cardOutcomeNoticeId(runId, id) !== noticeId) continue;
+    const notice: OutcomeNotice = { kind, id, title: kind, resolvedBy: who === 'supervisor' ? 'parent' : 'operator' };
+    const delimiter = text.lastIndexOf(OUTCOME_DATA);
+    if (delimiter > match.index) {
+      try { notice.outcomeData = JSON.parse(text.slice(delimiter + OUTCOME_DATA.length)); }
+      catch { /* The kind projects an unreadable outcome without reusing the old instructions. */ }
+    }
+    return notice;
+  }
+}
+
+export function formatCardOutcomeText(card: OutcomeNotice): string {
   const who = card.resolvedBy === 'parent' ? 'supervisor' : 'operator';
   const summary = card.outcomeSummary?.trim() || `Submitted "${card.title}"`;
-  const lines = [
-    `Supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was submitted by the ${who}: ${summary}`,
-  ];
-  if (card.outcomeData && Object.keys(card.outcomeData).length > 0) {
-    lines.push(`Outcome data: ${JSON.stringify(card.outcomeData)}`);
-  }
-  return lines.join('\n');
+  const header = `Supervisor card "${card.title}" (${card.kind}, id: ${card.id}) was submitted by the ${who}: ${summary}`;
+  return card.outcomeData && Object.keys(card.outcomeData).length ? header + OUTCOME_DATA + JSON.stringify(card.outcomeData) : header;
 }
 
 export function cardOutcomeNoticeId(runId: string, cardId: string): string {

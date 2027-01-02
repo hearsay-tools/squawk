@@ -64,7 +64,7 @@ export function reviewAttentionCheck(input: ReviewThreadsCardInput, pull: PullRe
 }
 
 /** Never replay an old saved instruction to post or resolve, even after an interrupted delivery. */
-export function returnedThreads(card: SupervisorCard) {
+export function returnedThreads(card: Pick<SupervisorCard, 'pr' | 'outcomeData'>) {
   const result = reviewThreadsOutcomeDataSchema.safeParse(card.outcomeData);
   const threads = result.data?.threads.filter(entry => entry.outcome === 'return');
   if (!threads?.length) return null;
