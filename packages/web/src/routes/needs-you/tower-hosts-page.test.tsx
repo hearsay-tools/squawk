@@ -62,11 +62,19 @@ function mount({ hosts = {}, runs = [], local = [LOCAL], first = [], width = 'de
   render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[path]}>
     <ProjectRouteMatcherContext.Provider value={() => null}><AppShellContainer><WorkspaceNeedsYouRoute /></AppShellContainer></ProjectRouteMatcherContext.Provider>
   </MemoryRouter></ThemeProvider></QueryClientProvider>)
-  return { become: (next: Hosts, rows = runs) => act(async () => {
-    client.setQueryData(mainQueryKeys.hostsProjects, directory(next))
-    client.setQueryData(mainQueryKeys.hostsRunsIndex, index(next, rows))
-    await nextTask()
-  }) }
+  const answer = { projects: (next: Hosts) => client.setQueryData(mainQueryKeys.hostsProjects, directory(next)), index: (next: Hosts, rows = runs) => client.setQueryData(mainQueryKeys.hostsRunsIndex, index(next, rows)) }
+  return {
+    become: (next: Hosts, rows = runs) => act(async () => {
+      answer.projects(next)
+      answer.index(next, rows)
+      await nextTask()
+    }),
+    /** Only one of the two reads answers. The server still holds the other. */
+    only: (read: keyof typeof answer, next: Hosts) => act(async () => {
+      answer[read](next)
+      await nextTask()
+    }),
+  }
 }
 
 beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} }) })
@@ -152,6 +160,23 @@ it('puts the last known decisions of an offline host last, without an answer or 
   expect(heading()).toBe('3 decisions need you')
   await waitFor(() => expect(within(active()).getByLabelText('Reply to task')).toHaveProperty('value', 'Half an answer'))
   fireEvent.change(within(active()).getByLabelText('Reply to task'), { target: { value: '' } })
+})
+
+it.each(['projects', 'index'] as const)('names a host offline in the bar exactly while Tower takes no answer for it, when the %s read answers first', async first => {
+  const second = first === 'projects' ? 'index' : 'projects'
+  const page = mount({ hosts: { lab: {} }, runs: [LAB] })
+  await waitFor(() => expect(heading()).toBe('2 decisions need you'))
+  const chip = () => document.querySelector('[data-slot="host-chip"]')?.textContent
+  const live = ['2 decisions need you', undefined]
+  const offline = ['1 decision needs you', 'lab offline']
+  // Both parts of the page follow the index, also while the other read still has the old state.
+  const steps: [Hosts, typeof live, typeof live][] = [[{ lab: away('unreachable') }, live, offline], [{ lab: {} }, offline, live]]
+  for (const [next, before, after] of steps) {
+    await page.only(first, next)
+    expect([heading(), chip()]).toEqual(first === 'index' ? after : before)
+    await page.only(second, next)
+    expect([heading(), chip()]).toEqual(after)
+  }
 })
 
 it('keeps the answers of a connected host that has not confirmed its rows, and does not count them', async () => {

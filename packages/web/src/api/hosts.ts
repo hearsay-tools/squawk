@@ -11,7 +11,7 @@ import type {
 } from '@open-mercato/cezar-api-client'
 import { getActiveHostId, isHostPrefixed } from '@/lib/host-context'
 import { hostSignalsEqual, hostSignalsFromResponse, type HostSignalsSnapshot } from '@/lib/host-signals'
-import { hostStateFromGatewayError, projectsUnread } from '@/lib/host-state'
+import { hostStateFromGatewayError, projectsUnread, withHostState } from '@/lib/host-state'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { getHealth } from './client'
 import { registerHostLabels } from './client-core'
@@ -362,13 +362,29 @@ export function useHostsRunsIndex<T = HostsRunsIndexResponse>(
   })
 }
 
+/** Text, so an index event that changes no host state gives an equal value. */
+const selectHostStates = ({ hosts }: HostsRunsIndexResponse): string => JSON.stringify(hosts.map(({ id, state }) => [id, state]))
+
+/**
+ * The saved hosts in the states of the hosts runs index, which Tower and the task lists use too.
+ * `GET /hosts/projects` waits up to 5 s for the project list of every connected host, so its
+ * states can be older: the bar then called a host offline while Tower took answers for it.
+ */
+export function useCurrentHostsProjects(projects: HostsProjectsResponse | undefined): HostsProjectsResponse | undefined {
+  const indexed = !isHostPrefixed() && Boolean(projects?.hosts.length)
+  const states = useHostsRunsIndex(indexed, selectHostStates).data
+  return useMemo(() => {
+    if (!projects || !indexed || states === undefined) return projects
+    const byId = new Map(JSON.parse(states) as [string, HostState][])
+    return { ...projects, hosts: projects.hosts.map((host) => withHostState(host, byId.get(host.id) ?? host.state)) }
+  }, [projects, indexed, states])
+}
+
 /** Root-only saved hosts directory plus memoized label, state, and project lookups. */
 export function useRootHostsDirectory(hostPrefixed: boolean) {
   const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
-  const savedHosts = useMemo(
-    () => (hostPrefixed ? [] : (mainHostsProjects.data?.hosts ?? [])),
-    [hostPrefixed, mainHostsProjects.data],
-  )
+  const current = useCurrentHostsProjects(hostPrefixed ? undefined : mainHostsProjects.data)
+  const savedHosts = useMemo(() => current?.hosts ?? [], [current])
   const lookups = useMemo(() => {
     const hostLabels = new Map<string, string>()
     const hostStates = new Map<string, HostState>()

@@ -144,6 +144,22 @@ export function projectsUnread({ projects, projectsSaved }: Pick<HostProjectsEnt
   return projects === null || projectsSaved === true
 }
 
+/**
+ * `host` in a state that another read told. A host that left the state for a new try keeps it as
+ * `previousState`. A list read before the host connected is an earlier one.
+ */
+export function withHostState(host: HostProjectsEntry, state: HostState): HostProjectsEntry {
+  const previousState = state !== 'connecting' ? undefined : host.state === 'connecting' ? host.previousState : host.state
+  if (state === host.state && previousState === host.previousState) return host
+  const { previousState: _previousState, ...rest } = host
+  return {
+    ...rest,
+    state,
+    ...(previousState !== undefined ? { previousState } : {}),
+    ...(state === 'connected' ? { projectsSaved: true as const } : {}),
+  }
+}
+
 /** Deterministic alphabetical order by host label (case-insensitive, tie-broken by host id). */
 export function orderHosts<T extends { id: string; label: string }>(hosts: readonly T[]): T[] {
   return [...hosts].sort((a, b) => {
