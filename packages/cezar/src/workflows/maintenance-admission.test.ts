@@ -26,6 +26,7 @@ afterEach(() => {
 const start = () => f.manager.startRun(f.SINGLE_STEP, { task: 'hello', runner: 'claude', worktree: false });
 const close = () => closeMaintenance(testHome(), 4101, 'test');
 const saved = (id: string) => readPersistedRuns(join(f.repoRoot, '.ai/squawk')).find(row => row.id === id);
+const database = () => f.store.persistence.artifactSource().db!;
 const blockers = () => readBlockers(testHome(), maintenanceAttempt(testHome())!, { complete: true, stores: [f.store] });
 
 it('separates pre-close work from durable arrivals and leaves cancelled entries cancelled on drain', async () => {
@@ -60,12 +61,12 @@ it('forces human Continue through its durable queue checkpoint without convertin
   const gate = close();
   const before = f.store.maintenance.admissionOrder(run.id)!;
   const commits: Array<{ admission: ReturnType<typeof f.store.maintenance.admissionOrder>; revision: number | undefined }> = [];
-  const database = f.store.db!;
-  const transaction = database.transaction.bind(database);
-  vi.spyOn(database, 'transaction').mockImplementation(changes => {
+  const db = database();
+  const transaction = db.transaction.bind(db);
+  vi.spyOn(db, 'transaction').mockImplementation(changes => {
     const result = transaction(changes);
     if (changes.upserts.some(row => row.id === run.id)) {
-      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: database.get(run.id)?.revision });
+      commits.push({ admission: f.store.maintenance.admissionOrder(run.id), revision: db.get(run.id)?.revision });
     }
     return result;
   });
@@ -76,7 +77,7 @@ it('forces human Continue through its durable queue checkpoint without convertin
   expect(after.acceptance).not.toBe(before.acceptance);
   expect(after.sequence).toBeGreaterThan(before.sequence);
   expect(after.boundary).toBe(gate.token);
-  expect(after.rowRevision).toBe(f.store.db!.get(run.id)?.revision);
+  expect(after.rowRevision).toBe(database().get(run.id)?.revision);
   expect(saved(run.id)?.status).toBe(RUN_STATUS.queued);
   expect(f.store.maintenance.records().find(row => row.id === run.id)?.admission).toEqual(after);
   expect(blockers()).toEqual([]);
@@ -93,7 +94,7 @@ it('rejects a stale admission retry after a newer same-run generation commits', 
   const newer = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'new-generation', boundary: gate.token, priorLive: false });
   f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: newer });
   const committed = f.store.maintenance.admissionOrder(run.id);
-  expect(committed).toMatchObject({ acceptance: 'new-generation', rowRevision: f.store.db!.get(run.id)?.revision });
+  expect(committed).toMatchObject({ acceptance: 'new-generation', rowRevision: database().get(run.id)?.revision });
   expect(() => f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: stale })).toThrow(/superseded/);
   expect(f.store.maintenance.admissionOrder(run.id)?.sequence).toBeGreaterThan(first.sequence);
   reopenMaintenance(testHome(), gate);
@@ -105,9 +106,9 @@ it('does not replace a newer pending admission with a stale checkpoint for the s
   const current = f.store.maintenance.admissionOrder(run.id)!;
   const stale = f.store.persistence.bindAdmission({ id: run.id, acceptance: 'stale-pending', boundary: gate.token, priorLive: false });
   f.store.persistence.bindAdmission({ id: run.id, acceptance: 'newer-pending', boundary: gate.token, priorLive: false });
-  const revision = f.store.db!.get(run.id)?.revision;
+  const revision = database().get(run.id)?.revision;
   expect(() => f.store.persistence.commitIndex(new Map([[run.id, run]]), undefined, { admission: stale })).toThrow(/superseded/);
-  expect(f.store.db!.get(run.id)?.revision).toBe(revision);
+  expect(database().get(run.id)?.revision).toBe(revision);
   expect(f.store.maintenance.admissionOrder(run.id)).toEqual(current);
   reopenMaintenance(testHome(), gate);
 });
@@ -116,9 +117,9 @@ it('fails closed when an older writer changes a marked row without advancing its
   close();
   const run = start();
   const marked = f.store.maintenance.admissionOrder(run.id)!;
-  const before = f.store.db!.get(run.id)!;
-  f.store.db!.transaction({ upserts: [encodeRunRow(run)], deletes: [] });
-  expect(f.store.db!.get(run.id)?.revision).toBeGreaterThan(before.revision);
+  const before = database().get(run.id)!;
+  database().transaction({ upserts: [encodeRunRow(run)], deletes: [] });
+  expect(database().get(run.id)?.revision).toBeGreaterThan(before.revision);
   expect(() => f.store.maintenance.admissionOrder(run.id)).toThrow(/stale run admission metadata/i);
   expect(marked.rowRevision).toBe(before.revision);
 });
@@ -160,7 +161,7 @@ it('refuses incomplete inventory and an uncommitted queue checkpoint', async () 
   vi.restoreAllMocks();
   f.store.maintenance.confirm(f.store.queries.listRuns()[0]!.id);
   const id = f.store.queries.listRuns()[0]!.id;
-  expect(f.store.maintenance.admissionOrder(id)?.rowRevision).toBe(f.store.db!.get(id)?.revision);
+  expect(f.store.maintenance.admissionOrder(id)?.rowRevision).toBe(database().get(id)?.revision);
   expect(saved(id)).toBeDefined();
   await f.semaphore.release();
   expect(blockers()).toEqual([]);
