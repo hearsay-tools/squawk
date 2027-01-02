@@ -477,24 +477,13 @@ export class RunStore {
       }
     } catch (error) {
       if (admission) this.persistence.discardAdmission(admission);
-      this.releaseUnpublishedClaim(run.id);
+      this.claims.releaseUnpublishedClaim(run.id);
       throw error;
     }
     this.held.set(run.id, run);
     this.retention.pruneOldRuns();
     this.persistence.touch(run, undefined);
     return run;
-  }
-
-  // Unlike the general sweep, this can release just the new family even when
-  // unrelated dirty rows still need their claims. Never mask the creation error.
-  private releaseUnpublishedClaim(id: string): void {
-    this.pendingClaims.delete(id);
-    if (!this.db || !this.owner || !this.claimed.has(id)) return;
-    try {
-      this.db.releaseClaims(this.owner.session, [id]);
-      this.claimed.delete(id);
-    } catch { /* The scheduled claim sweep retries; close releases the session. */ }
   }
 
   /** Build without publishing: owned creation must commit its receipt and run together. */

@@ -431,7 +431,7 @@ it.each(['bind', 'reserve'])('discards unpublished admission on %s failure, even
   expect(bind).toHaveBeenCalledOnce();
   const failed = bind.mock.calls[0]![0].id;
   expect(reserve).toHaveBeenCalledTimes(phase === 'bind' ? 0 : 1);
-  expect(database().getClaims([failed]).size).toBe(0);
+  expect([...database().getClaims([failed, other.id]).keys()]).toEqual([other.id]);
   expect(database().squawkCode(failed)).toBeUndefined();
   expect(f.manager.isActive(failed)).toBe(false);
   f.store.persistence.flush();
@@ -470,15 +470,16 @@ it.each([false, true])('settles Stop during the final admission wait without reo
     sessions[0]!.end();
     await waitForProduct(f.manager, f.store, () => !f.manager.isActive(previous.id));
   }
-  const ready = Promise.withResolvers<ReturnType<typeof close>>();
+  let signal!: (gate: ReturnType<typeof close>) => void;
+  const ready = new Promise<ReturnType<typeof close>>(resolve => { signal = resolve; });
   const begin = usageAccounting.beginUsageInvocation;
   vi.spyOn(usageAccounting, 'beginUsageInvocation').mockImplementationOnce((...args) => {
     begin(...args);
-    ready.resolve(close());
+    signal(close());
   });
   const run = previous ?? start();
   if (previous) expect(f.manager.continueRun(run.id, { text: 'again' })).toEqual({ ok: true });
-  const gate = await ready.promise;
+  const gate = await ready;
   try {
     expect(f.manager.cancel(run.id)).toBe(true);
     await waitForProduct(f.manager, f.store, () => !f.manager.isActive(run.id) && f.store.getRun(run.id)?.status === RUN_STATUS.cancelled);

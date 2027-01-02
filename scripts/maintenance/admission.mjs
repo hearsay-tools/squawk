@@ -280,7 +280,7 @@ function receiptPorts(store) {
       }
     } catch (error) {
       if (admission) this.persistence.discardAdmission(admission);
-      this.releaseUnpublishedClaim(run.id);
+      this.claims.releaseUnpublishedClaim(run.id);
       throw error;
     }
     this.held.set(run.id, run);

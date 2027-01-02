@@ -74,6 +74,7 @@ test('task entry, queue, wake and last dispatch gates cannot be skipped or reord
     ['server/task-actor-spawn.ts', 'arrival.checkpoint(worker.id', 'if (false) arrival.checkpoint(worker.id'],
     ['server/task-actor-spawn.ts', 'try { arrival = beginArrival(project); }', 'try { arrival = noop(); }'],
     [control, 'id => arrival.bind(id)', 'id => noop(id)'],
+    ['runs/store.ts', 'this.claims.releaseUnpublishedClaim(run.id);', 'noop();'],
     ['runs/store.ts', 'bindAdmission?.(run.id)', 'undefined'],
     ['runs/store.ts', 'const admission = bindAdmission', 'this.held.set(run.id, run); const admission = bindAdmission'],
     ['runs/store.ts', 'if (admission) this.persistence.discardAdmission(admission);', 'noop();'],
