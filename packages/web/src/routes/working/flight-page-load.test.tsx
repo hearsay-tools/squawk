@@ -9,15 +9,10 @@ import { NOW, RUN_STATUS, project, run, snapshot } from './activity.testkit'
 import { FlightPage } from './flight-page'
 import { projectFlights } from './flight-model'
 
-const lock = vi.hoisted(() => {
-  let arrive = () => {}
-  const chunk = new Promise<void>(resolve => { arrive = resolve })
-  return { chunk, arrive, asked: vi.fn() }
-})
-// Stands for the chunk on its way. The page must not need it, so nothing here may import it first.
-vi.mock('./flight-lock', () => {
-  lock.asked()
-  return lock.chunk.then(() => ({ FlightLock: () => <section aria-label="Lock">Task detail</section> }))
+const lock = vi.hoisted(() => ({ load: vi.fn(async () => {}) }))
+vi.mock('./flight-lock', async () => {
+  await lock.load()
+  return { FlightLock: () => <section aria-label="Lock">Task detail</section> }
 })
 
 afterEach(() => {
@@ -45,18 +40,26 @@ it('shows the tasks without the lock, which only a wide page fetches', async () 
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   const narrow = render(page())
   expect(screen.getByRole('link', { name: 'Task a' })).toBeTruthy()
-  expect(lock.asked).not.toHaveBeenCalled()
+  expect(lock.load).not.toHaveBeenCalled()
   narrow.unmount()
 
+  let arrive = () => {}
+  lock.load.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(new Promise(resolve => { arrive = resolve }))
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1440, 900))
   render(page())
-  expect(screen.getByRole('link', { name: 'Task a' })).toBeTruthy()
   // Before any selection: the server can be away when the user makes one.
-  await waitFor(() => expect(lock.asked).toHaveBeenCalledOnce())
+  await waitFor(() => expect(lock.load).toHaveBeenCalledOnce())
 
+  // A chunk that does not arrive leaves the page in place.
   fireEvent.click(document.querySelector('[data-flight-key]')!)
-  expect(screen.getByText('Loading task…')).toBeTruthy()
-  lock.arrive()
+  expect((await screen.findByRole('alert')).textContent).toContain('Could not load the task details.')
+  expect(lock.load).toHaveBeenCalledTimes(2)
+  expect(screen.getByRole('link', { name: 'Task a' })).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(screen.getByText('Loading task details…')).toBeTruthy()
+  arrive()
   expect(await screen.findByRole('region', { name: 'Lock' })).toBeTruthy()
-  expect(screen.queryByText('Loading task…')).toBeNull()
+  expect(screen.queryByText('Loading task details…')).toBeNull()
 })

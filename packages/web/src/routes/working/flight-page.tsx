@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { useWorkspaceCount, type useFlightData } from './use-flight-data'
@@ -19,10 +19,6 @@ import { useFlightSelection } from './use-flight-selection'
 import { useServerNow } from './use-server-now'
 import '@/routes/task-lists.css'
 import './flight-lock.css'
-
-/** The lock holds the thread's transcript, composer and markdown, so the page shows without it. */
-const loadFlightLock = () => import('./flight-lock')
-const FlightLock = lazy(() => loadFlightLock().then(module => ({ default: module.FlightLock })))
 
 interface FlightPageProps {
   group: ReturnType<typeof flightGroup>
@@ -166,18 +162,30 @@ function FlightBoard({ props, visible, wide }: { props: FlightPageProps; visible
   </>
 }
 
+/** The lock holds the thread's transcript, composer and markdown, so the page shows without it. A wide
+ *  page fetches it at once, so a selection also opens while the server is away. A selection tries again. */
+function useFlightLock(open: boolean) {
+  const [lock, setLock] = useState<{ FlightLock?: typeof import('./flight-lock').FlightLock; failed: boolean }>({ failed: false })
+  const load = () => {
+    setLock({ failed: false })
+    import('./flight-lock').then(({ FlightLock }) => setLock({ FlightLock, failed: false }), () => setLock(now => now.FlightLock ? now : { failed: true }))
+  }
+  const fetchMissing = useEffectEvent(() => { if (!lock.FlightLock) load() })
+  useEffect(() => fetchMissing(), [open])
+  return { ...lock, load }
+}
+
 /** The selected task takes the place of the dial until the user closes it. */
 function FlightSide({ props, rows, now, selection }: {
   props: FlightPageProps; rows: ReturnType<typeof flightRows>; now: number; selection: ReturnType<typeof useFlightSelection>
 }) {
   const { group, data: { snapshot, dial } } = props
   const navigate = useNavigate()
-  // Only a wide page has the lock. Fetch it now, so a selection also opens while the server is away.
-  useEffect(() => { void loadFlightLock().catch(() => undefined) }, [])
+  const { FlightLock, failed, load } = useFlightLock(selection.pin !== undefined)
   if (selection.pin) return <aside className="flight-side" aria-label="Lock">
-    <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading task…</p>}>
-      <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
-    </Suspense>
+    {FlightLock ? <FlightLock now={now} selection={selection} projects={snapshot?.projects} uncertain={!projectKnown(props, selection.pin.projectId)} />
+      : failed ? <p role="alert" className="text-sm">Could not load the task details. <Button variant="outline" size="sm" onClick={load}>Retry</Button></p>
+      : <p role="status" className="text-sm text-muted-foreground">Loading task details…</p>}
   </aside>
   const needsYou = props.needsYou.filter(row => !group.members.size || group.members.has(row.key))
   if (!dial && !(props.data.summaryDial && (rows.length || needsYou.length))) return null
