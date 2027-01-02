@@ -70,7 +70,7 @@ function mount({ hosts = {}, runs = [], local = [LOCAL], first = [], width = 'de
       await nextTask()
     }),
     /** Only one of the two reads answers. The server still holds the other. */
-    only: (read: keyof typeof answer, next: Hosts) => act(async () => {
+    answerOne: (read: keyof typeof answer, next: Hosts) => act(async () => {
       answer[read](next)
       await nextTask()
     }),
@@ -172,9 +172,9 @@ it.each(['projects', 'index'] as const)('names a host offline in the bar exactly
   // Both parts of the page follow the index, also while the other read still has the old state.
   const steps: [Hosts, typeof live, typeof live][] = [[{ lab: away('unreachable') }, live, offline], [{ lab: {} }, offline, live]]
   for (const [next, before, after] of steps) {
-    await page.only(first, next)
+    await page.answerOne(first, next)
     expect([heading(), chip()]).toEqual(first === 'index' ? after : before)
-    await page.only(second, next)
+    await page.answerOne(second, next)
     expect([heading(), chip()]).toEqual(after)
   }
 })
