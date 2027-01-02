@@ -1,6 +1,6 @@
 import { savedRunTitle } from '@open-mercato/cezar-api-client/contract/github-task-title'
 import { deriveAttention, needsYou } from './attention'
-import { hasBlockingOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
+import { hasBlockingOpenCard, attentionCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUnread } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
@@ -78,7 +78,7 @@ export function needsYouTier(run: RunSummary): number | null {
   if (rung === 'needs-permission') return 0
   if (rung === 'needs-you' || hasBlockingOpenCard(run)) return 1
   if (run.status === 'review' || rung === 'needs-review') return 2
-  const cards = openCardsOf(run)
+  const cards = attentionCardsOf(run)
   if (cards.some((card) => card.authority === 'operator')) return 3
   return 4
 }

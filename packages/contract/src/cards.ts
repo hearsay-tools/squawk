@@ -208,6 +208,8 @@ export const supervisorCardSchema = z.object({
   /** When Squawk last wrote this open card without new content: a submit that ended open, or an
    *  identical `set`. The card sweep drops a pull request read that began before it. */
   touchedAt: z.string().optional(),
+  /** Delay attention, not submission, sweeps, deduplication or archive guards. */
+  attentionAfter: z.iso.datetime().optional(),
   createdByRunId: z.string().min(1),
   resolvedAt: z.string().optional(),
   resolvedBy: cardResolvedBySchema.optional(),
@@ -234,6 +236,7 @@ export const supervisorCardSummarySchema = z.object({
   createdAt: z.string().optional(),
   // The card's content version (`supervisorCardSchema.updatedAt`); older saved index entries omit it.
   updatedAt: z.string().optional(),
+  attentionAfter: z.iso.datetime().optional(),
   title: z.string().min(1).max(CARD_TITLE_MAX),
   preview: z.string().min(1).max(CARD_PREVIEW_MAX).optional(),
   pr: cardPullRequestIdentitySchema.optional(),
@@ -517,6 +520,7 @@ export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSum
     phase: card.phase,
     createdAt: card.createdAt,
     updatedAt: card.updatedAt,
+    ...(card.attentionAfter ? { attentionAfter: card.attentionAfter } : {}),
     title: card.title,
     ...(preview ? { preview } : {}),
     ...(pr ? { pr } : {}),
@@ -535,6 +539,20 @@ export function openCardsOf(run: Pick<CardPresenceInput, 'openCards' | 'cards'>)
     return run.cards.filter((card) => isOpenCardPhase(card.phase)).map(toSupervisorCardSummary);
   }
   return run.openCards ? [...run.openCards] : [];
+}
+
+/** The deadline itself releases attention even after a restart or during a forge outage. */
+export function cardNeedsAttention(card: Pick<SupervisorCard, 'phase' | 'blocking' | 'attentionAfter'>): boolean {
+  return isOpenCardPhase(card.phase) && (card.blocking || card.phase === 'submitting'
+    || !card.attentionAfter || !(Date.parse(card.attentionAfter) > Date.now()));
+}
+
+export function attentionCardsOf(run: CardPresenceInput): SupervisorCardSummary[] {
+  return openCardsOf(run).filter(cardNeedsAttention);
+}
+
+export function hasAttentionCard(run: CardPresenceInput): boolean {
+  return (run.cards ?? run.openCards)?.some(cardNeedsAttention) ?? false;
 }
 
 /** Count of open/submitting cards on a run record or summary. */

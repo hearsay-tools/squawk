@@ -8,7 +8,7 @@ import type {
   RunSummary,
   RunnersResponse,
 } from '@open-mercato/cezar-api-client'
-import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
+import { attentionCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
 
 import { removedRunnerLabel } from '@open-mercato/cezar-api-client/contract/runner'
@@ -206,7 +206,7 @@ export function projectRunToTaskModel({
   const status = runStatusPresentation(run, attention)
   const scheduled = scheduledResume(run, now === undefined ? undefined : new Date(now))
   const usage = formatUsageSummary(run, run.usage, { showTokens, showCost })
-  const openCards = run.archived ? [] : openCardsOf(run)
+  const openCards = run.archived ? [] : attentionCardsOf(run)
   const leadCard = openCards.find((card) => card.blocking)
     ?? openCards.find((card) => card.authority === 'operator')
     ?? openCards[0]

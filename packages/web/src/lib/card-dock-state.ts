@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
-import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
+import { cardNeedsAttention } from '@open-mercato/cezar-api-client/contract/cards'
 import {
   cardViewFor,
   hasCardCoveringHostAsk,
@@ -265,7 +265,7 @@ export function buildDockModel(
   let blockingCount = 0
 
   for (const card of run.cards ?? []) {
-    if (!isOpenCardPhase(card.phase)) continue
+    if (!cardNeedsAttention(card)) continue
     openCardsCount += 1
     if (card.blocking) blockingCount += 1
 

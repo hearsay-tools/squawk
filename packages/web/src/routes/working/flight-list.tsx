@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react'
-import { openCardCountOf } from '@open-mercato/cezar-api-client/contract/cards'
+import { attentionCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import type { TaskStage } from '@open-mercato/cezar-api-client/contract/run-status'
 import { SquawkCode } from '@/components/squawk-code'
 import { StatusDot } from '@/components/status-dot'
@@ -45,7 +45,7 @@ function Title({ row }: { row: FlightRow }) {
   const props = { 'data-slot': 'flight-title', className: 'min-w-0 truncate font-semibold hover:underline', title }
   if (global?.hostStale) return <span data-slot="flight-title" className="min-w-0 truncate font-semibold" title={title}>{title}</span>
   if (global?.hostId) return <a {...props} href={hostTaskHref(global.hostId, projectId, run.id)}>{title}</a>
-  const actions = openCardCountOf(run)
+  const actions = attentionCardsOf(run).length
   const watch = runningWatchingPrNumber(run)
   return (
     <>

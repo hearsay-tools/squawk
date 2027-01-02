@@ -21,6 +21,7 @@ import {
 } from './github-mutations.ts';
 import { fetchGithubPrDiff } from './github-pr-diff.ts';
 import { fetchGithubPrOverview } from './github-pr-overview.ts';
+import { mutateGithubReviewThread } from './github-review-mutations.ts';
 import { fetchGithubReviewThreads } from './github-review-threads.ts';
 import { fetchGithubRefStatus, forgetRefStatus } from './github-ref-status.ts';
 import {
@@ -181,6 +182,7 @@ type GithubProjectClientImplemented =
   | 'prMergeState'
   | 'prOverview'
   | 'prReviewThreads'
+  | 'mutateReviewThread'
   | 'readyPR'
   | 'mergePR'
   | 'enqueuePR'
@@ -250,7 +252,15 @@ export function createGithubProjectClient({ repoRoot, remote = null, login = HOS
       return fetchPrMergeState(project, ref, number, opts?.refresh);
     },
     prOverview: (number) => fetchGithubPrOverview(project, repoRef, number),
-    prReviewThreads: (number, threadIds) => fetchGithubReviewThreads(project, repoRef, number, threadIds),
+    prReviewThreads: (...args) => fetchGithubReviewThreads(project, repoRef, ...args),
+    mutateReviewThread: async (number, input) => {
+      try {
+        return await mutateGithubReviewThread(project, repoRef, input);
+      } finally {
+        forgetRefStatus(project, number);
+        forgetGithubItem(project, 'pr', number);
+      }
+    },
     readyPR: (number, input) => readyPullRequest(project, repoRef, number, input),
 
     mergePR: async (number, input) => {

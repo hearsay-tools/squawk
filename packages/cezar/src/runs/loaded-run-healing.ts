@@ -1,3 +1,6 @@
+import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
+import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
+import { cardOutcomeNoticeId, formatCardOutcomeText, readPrunedOutcome } from './pr-card-clear.ts';
 import { applyReference, lostPrReference, resolvePrCandidate } from './run-references.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
 
@@ -12,4 +15,23 @@ export function restoreLostReferencedPullRequest(run: RunRecord, scope: RepoHand
   // candidate list no longer explains it. `prNumber` is not recoverable this way (the
   // declaration overwrote it) and is left alone — the restored URL is what paints the chip.
   if (lostPrReference(run)) applyReference(run, 'pr', resolvePrCandidate(run), scope);
+}
+
+function pendingLifecycle(input: AgentInput): boolean {
+  // Recovery requeues delivered inputs whose harness never confirmed reading them.
+  return input.source === 'lifecycle' && (!input.deliveredAt || (!!input.awaitingRead && !input.consumedAt));
+}
+
+/** The lifecycle input can outlive deliveryPending. Project it before any wake can read the old text. */
+export function restoreQueuedCardOutcomes(run: RunRecord): void {
+  if (!run.agentInputs?.some(pendingLifecycle) || !cardKindsSealed()) return;
+  const submitted = new Map((run.cards ?? []).filter(card => card.phase === 'submitted').map(card => [cardOutcomeNoticeId(run.id, card.id), card]));
+  run.agentInputs = run.agentInputs.flatMap(input => {
+    if (!pendingLifecycle(input)) return [input];
+    const card = submitted.get(input.id) ?? readPrunedOutcome(run.id, input.id, input.text);
+    if (!card) return [input];
+    const outcome = cardKind(card.kind)?.agentOutcome?.(card);
+    if (outcome === undefined) return [input];
+    return outcome ? [{ ...input, text: formatCardOutcomeText({ ...card, ...outcome }) }] : [];
+  });
 }

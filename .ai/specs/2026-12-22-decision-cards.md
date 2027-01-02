@@ -12,7 +12,7 @@ without reading pages of prose. This spec adds three things on the existing card
 2. **Typed attachments** on `squawk_action` and `squawk_ask` cards: an image, a table, a checklist,
    a short Markdown block or an artifact link.
 3. A **`review_threads` card**: one card per pull request that lists the review threads needing a
-   human decision, with a choice per thread, submitted once and handed to the agent.
+   human decision, with a choice per thread, submitted once by the operator.
 
 Why: `merge_pr` draws as the generic field grid with the agent's free-form `context` above it. The
 operator reads a wall of text to learn what changed, how it was checked and what needs their
@@ -21,14 +21,13 @@ judgement. Review threads that need a person have no card; the agent asks in pro
 ## Out of scope
 
 - The task report and its Report tab: [Task brief](2026-12-22-task-brief.md).
-- Progress cards. An open card means "needs you" and notifies.
+- Progress cards. A delayed review alert is still a decision, not a progress card.
 - Plugin-provided views and sandboxed frames (Supervisor Card Views, Out of scope).
 - When `merge_pr` may open: [Merge card checks itself](2026-12-12-merge-card-checks-itself.md)
   stays. A PR blocked by an unresolved required thread gets a `review_threads` card, not a merge card.
 - Repository policy facts such as protected paths. A repository's own scripts are never run to draw
   a card; a plugin fact provider can add them later.
-- Squawk writing to GitHub for the operator. The agent posts replies and resolves threads, so
-  repository rules such as `.github/scripts/resolve-codex-thread.cjs` keep applying.
+- Agent authorization to write on behalf of the operator. Only the operator submits these choices.
 
 ## Done when
 
@@ -36,7 +35,7 @@ judgement. Review threads that need a person have no card; the agent asks in pro
   it was verified, risk, breaking change, open findings), then live facts (checks, size, top areas,
   reviews, unresolved threads, head), then attachments, with `context` folded under **Details**. A
   `review_threads` card lists up to 10 threads read live from GitHub, with **Resolve**, **Return to
-  agent** or **Leave open** for each, and one submit hands every choice to the agent.
+  agent** or **Leave open** for each, and only returned threads go to the agent.
 - **Proof:** contract tests for the brief, attachment and thread schemas and limits; server tests for
   the `merge_pr` refusal without a brief on `set`, for saved cards without a brief, for the thread
   checks at `set`, for `card_changed` on every view, and for every Both ends row; browser E2E screenshots of both views at
@@ -56,7 +55,9 @@ judgement. Review threads that need a person have no card; the agent asks in pro
   I need to decide on a PR" without pages of text.
 - Reviews by `@7346.1` and `@7346.2` (task `@7346`), 2026-12-21/22: one card per thread would hit the
   5-card limit; `merge_pr` cannot hold threads that block merging; agent-supplied thread data must
-  not drive operator-authority writes, so the card hands decisions to the agent instead.
+  not drive operator-authority writes.
+- Operator decision, 2027-01-02: Squawk acts on **Resolve** after an explicit operator choice and
+  fresh GitHub checks. Only **Return to agent** requests agent work.
 
 ## 1. The `merge_pr` decision brief
 
@@ -139,10 +140,10 @@ max 16 KiB per card in total (UTF-8, JSON-encoded), inside the existing 256 KiB 
 
 ## 3. The `review_threads` card
 
-The card collects the operator's decision per thread and hands it to the agent. Squawk never
-writes to GitHub for it: the agent posts replies and resolves threads with its own tools and
-credentials, as today. So the card adds no operator-authority write, no GitHub recovery and no new
-forge write methods.
+Squawk executes the operator’s **Resolve** on GitHub through the project’s cockpit account.
+**Return to agent** sends a private request to the task. **Leave open** writes nothing and does
+not change whether an unresolved thread blocks merge. A standing PR watch still observes GitHub
+changes independently of card delivery.
 
 ### Create
 
@@ -152,16 +153,25 @@ forge write methods.
   task has one open card for each pull request. When the agent sends another key, the answer to the
   `set` says which key Squawk uses.
 - The agent sends `pr`, `expectedHeadSha` and up to 10 `threads`:
-  `{ threadId, recommendation: 'resolve' | 'return', proposedReply?: (≤600), fixCommit?: SHA }`.
+  `{ threadId, recommendation: 'resolve' | 'return', proposedReply?: (≤600), fixCommit?: SHA, answeredAt?: ISO timestamp }`.
 - `checkCreate` reads each thread from GitHub (read-only) and refuses with `invalid_request` when a
   thread is not in that PR or is already resolved, or when the PR is closed. The refusal names each
   thread id. A thread that GitHub did not answer about refuses the `set` with `unavailable`. The card
-  stores nothing that was read.
+  stores no comment text.
 - `follows` names the card that a second card comes from. Squawk sets it; an agent that sends it is
   refused with `invalid_request`.
 - A forge without the thread read refuses `set` with `unsupported_forge`.
 - The agent attaches it only for threads that need a person: a disagreement with the reviewer, a
-  scope question, or a fix it is unsure about. It fixes and resolves the others itself.
+  scope question, a fix it is unsure about, or a thread it has answered but may not resolve itself.
+- To allow an app to close a routine finding first, the agent sends `answeredAt` equal to its latest
+  GitHub reply’s `createdAt` instead of a draft. Only an app opening, a matching non-app reply, a
+  current head and a `resolve` recommendation qualify. A mixed card with any immediate decision shows now.
+  The earliest reply plus five minutes sets `attentionAfter` on the card and summary. A repeated `set`
+  never extends this time or hides a visible card. The card stays open for sweeps and archive guards.
+  No blocking wait, check, merge readiness or review-app status gates this deadline.
+- Squawk refuses unchanged threads the operator left open while their decisions are retained. It also
+  refuses to overwrite an open resolution-only retry with a new proposal. After a push, the sweep updates
+  the retry head and invalidates earlier choices without permitting a second reply.
 
 ### Draw
 
@@ -179,14 +189,12 @@ forge write methods.
   thread is the address of its first comment. The pull request and the fix commit are links too. Each
   of these links is at least 44 px high on a phone. A link inside the text of a comment or a reply
   keeps the height of its line.
-- The agent's recommendation and fix stand in one line that names the agent. Under the choice, words
-  that name the agent say what the pressed choice does. The agent's reply stands there, and shows for
-  **Resolve**.
-- The note belongs to the operator and says "Your note". It opens on request, and is open for
-  **Return to agent** and when it has text.
-- The recommendation is preselected. A second card preselects nothing.
+- No choice is preselected for an open thread. **Resolve** shows the GitHub login and an editable
+  optional public reply initialized from the proposal. Empty means no reply. **Return to agent**
+  shows separate private instructions. Switching choices preserves drafts but sends only the active one.
+  The footer counts the GitHub writes. The operator must choose again after an account change.
 - The view marks a PR that is not open, a head that is not `expectedHeadSha`, a resolved thread and a
-  thread that the PR no longer has. **Resolve** is disabled for a resolved thread. A resolved thread
+  thread that the PR no longer has. **Resolve** requires a matching open PR, a verified account and permission to resolve. A resolved thread
   and a deleted one need no click: the view sends `leave` for them.
 - When a thread on the screen changes, the view says what changed, takes the choice back and keeps the
   note and the other choices.
@@ -196,29 +204,24 @@ forge write methods.
 ### Submit
 
 - One submit carries for each thread `choice:<id>` (`resolve`, `return` or `leave`), an optional
-  `note:<id>` and `seen:<id>`. A thread that the operator saw as deleted needs no choice.
+  private `note:<id>` on return, the displayed `actor:<id>` and optional `reply:<id>` on resolve, and `seen:<id>`. A thread that the operator saw as deleted needs no choice.
 - `seen` is what the view showed: open or resolved, the id of the latest comment, the time of the
   latest edit of a shown comment, and the number of comments. An edit of a comment that is not shown
   (between the first one and the last 5) is not noticed.
 - `execute` reads each thread again, past the cache. It compares `seen` first. A thread that differs
   gets the outcome `changed` with the reason (`new_comment`, `edited`, `comment_deleted`,
   `resolved`, `reopened` or `deleted`) instead of the choice and the note. A thread that the
-  operator saw as deleted gets the outcome `deleted`. The other choices are recorded. `execute`
-  makes no GitHub write.
-- **Second card.** Changed threads that still need a decision go to a new card, "Look again: …", with
-  the same key and `follows`. The controller writes it together with the outcome of the first card.
-  There is no second card when the PR is closed or when each changed thread is resolved or deleted.
-  The cockpit tells the operator after the submit which case it is.
-- When GitHub does not answer about the PR or about one thread, the submit is refused with
-  `threads_unavailable`, names the thread and the reason, and records nothing.
-- A missing `seen` or choice, and **Resolve** on a thread that the operator saw as resolved, are
-  refused with `invalid_request`.
-- The outcome reaches the agent through the existing card delivery (`card-delivery.ts`). It names each
-  thread with its address and its outcome, gives the operator's note as `operatorNote`, and gives the
-  agent's own reply back as `agentReply` for `resolve`. It carries no comment text. The agent then,
-  per thread: posts the reply (or one that follows the note) and resolves it, where the repository
-  lets it; or reworks it; or leaves it. The guidance text says so.
-- The outcome stays on the submitted card, and the transcript shows the message to the agent.
+  operator saw as deleted gets the outcome `deleted`. Squawk validates the whole submission before the first write.
+- Before each write Squawk rereads the PR and thread, checks the head, account, permission and
+  submission claim. A public reply is a separate write. Squawk checks its id and author and looks
+  for other changes before resolving. It rereads after resolving. These GitHub operations are not atomic.
+- A stale choice or a failed write on an open thread can leave a **Look again** card (`follows`) in
+  the same local transaction. An attempted reply that may already be public makes this a resolution-only
+  retry (`retryResolution`). Squawk does not automatically retry a write with an unknown result.
+- Initial read failures refuse submission with `threads_unavailable`. Missing required answers refuse
+  it with `invalid_request`. Failures after dispatch stay in the per-thread outcome with a message.
+- The saved outcome includes every choice. Only `return` entries, with thread addresses and optional
+  `operatorNote`, reach the agent. Without one there is no delivery, continuation or manual confirmation.
 
 ### Stale display (every card kind)
 
@@ -263,26 +266,28 @@ generic grid, the question card and the new views all send it.
 
 - The PR card sweep (`features/pull-requests/card-sweep.ts`) links `review_threads` cards and clears
   them when the PR merges.
-- `checkOpen` clears the card when two reads in a row find the PR closed or every listed thread
-  resolved, as `merge_pr` does for a PR that cannot merge.
+- The sweep rechecks the PR independently of agent work. Before alerting, one confirmed read of
+  closure or all threads settled clears the delayed card. For ordinary cards two blocked reads are
+  required. A new objection, head change or unreadable thread releases the alert early. The time
+  limit also applies to saved summaries, even if a sweep cannot contact the forge.
 
 ## Crash consistency
 
-The card uses the existing submit machinery unchanged: `submitting` with a `submitToken`, then
-`execute`, then `submitted`, then delivery (`card-controller.ts`). `execute` only reads GitHub.
+The card uses the existing submit machinery: `submitting` with a `submitToken`, then
+`execute`, then `submitted`, then delivery (`card-controller.ts`). Only the live operator submission can write to GitHub.
 The second card is a part of write 2, so there is no state with the outcome and without that card.
 
 | Transition | Persisted writes in order | Interruption | State left | Recovery |
 | --- | --- | --- | --- | --- |
-| Submit | 1. card `submitting`, token, values 2. card `submitted`, outcome, `deliveryPending`, and the second card 3. agent input or Continue | Before 1 | Card open | None needed; the operator submits again. |
-| | | After 1, before 2 | `submitting` | Restart recovery calls the kind's `reconcileSubmitting`, which re-runs the read-only `execute` with the saved values and returns `submitted`; a thread that changed in between gets `changed`. When GitHub cannot be read, the card opens again with a note, and the operator submits again. |
+| Submit | 1. card `submitting`, token, values 2. card `submitted`, outcome, optional `deliveryPending` and any follow-up 3. agent input or Continue | Before 1 | Card open | None needed; the operator submits again. |
+| | | After 1, before 2 | `submitting` | Recovery reads GitHub without replaying any write. Uncertain replies get a resolution-only retry. Already settled threads need no further decision. |
 | | | After 2, before 3 | `submitted`, `deliveryPending` set | The existing delivery retry on `run.updated` and at recovery. |
 | Repeated recovery | Same | During recovery | As above | Idempotent: notice ids are derived from run and card ids (`cardOutcomeNoticeId`, `card-delivery.ts:184`). |
 | No live session | Same | Any | As above | Delivery continues the task (notify `always`) or reports `no_session` (row below). |
 
 ## Both ends
 
-Card on task T, submitted by the operator. Delivery follows `deliverCardOutcome` (`card-delivery.ts:74–102`).
+Card on task T, submitted by the operator. Only **Return to agent** uses this delivery table. Delivery follows `deliverCardOutcome` (`card-delivery.ts:74–102`).
 
 | T's state | Submit | Outcome delivery |
 | --- | --- | --- |
@@ -303,7 +308,7 @@ Card on task T, submitted by the operator. Delivery follows `deliverCardOutcome`
 | Other process owns T | Refused by the run-family fence | None. |
 | Unreadable record | Refused, `unavailable` | None. |
 
-A submit that GitHub does not answer is refused in every state above with `threads_unavailable`.
+A submit whose initial read GitHub does not answer is refused in every state above with `threads_unavailable`.
 
 ## Transitions out
 

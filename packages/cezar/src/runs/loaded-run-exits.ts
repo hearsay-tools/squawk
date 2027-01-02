@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { engineOwnsRun } from '@open-mercato/cezar-contract/run-predicates';
 import { applyExit } from './run-exits.ts';
-import { restoreLostReferencedPullRequest } from './loaded-run-healing.ts';
+import { restoreLostReferencedPullRequest, restoreQueuedCardOutcomes } from './loaded-run-healing.ts';
 import { stageLoaded } from './record-write-rules.ts';
 import { restoreOriginatingIssue } from './run-references.ts';
 import type { RepoHandle, RunRecord } from './store.ts';
@@ -65,6 +65,7 @@ export function failLoadedInterruptedRun(run: RunRecord, opts?: { keepLive?: boo
  * are marked failed so no ghost stays behind.
  */
 export function reconcileLoadedRun(run: RunRecord, opts?: ReconcileLoadedOptions): RunRecord {
+  restoreQueuedCardOutcomes(run);
   settleLoadedStop(run);
   restoreLoadedUsageLimitHold(run);
   failLoadedInterruptedRun(run, opts);

@@ -7,7 +7,7 @@ import {
 } from '@hearsay-tools/squawk/plugin/contract/review-threads';
 import { githubContext, type GithubProject } from './github-cli.ts';
 import { readableCommentText } from './github-comment-text.ts';
-import { reviewAuthorSchema, reviewThreadShape } from './github-review-thread-shape.ts';
+import { reviewThreadShape } from './github-review-thread-shape.ts';
 import { ghFailureReason, isGithubDryRun, refStatusGraphql, type GraphqlRunner } from './github-shared.ts';
 
 type Repository = { owner: string; repo: string };
@@ -18,9 +18,11 @@ const commentSchema = z.object({
   createdAt: z.string(),
   lastEditedAt: z.string().nullish(),
   body: z.string(),
-  author: reviewAuthorSchema,
+  author: z.object({ login: z.string(), __typename: z.string().optional() }).nullish(),
 });
 const threadSchema = reviewThreadShape(commentSchema).extend({
+  viewerCanResolve: z.boolean().optional(),
+  viewerCanReply: z.boolean().optional(),
   path: z.string(),
   line: z.number().int().positive().nullish(),
   originalLine: z.number().int().positive().nullish(),
@@ -31,7 +33,7 @@ const pullRequestSchema = z.object({
   id: z.string(), url: z.url({ protocol: /^https$/ }), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), headRefOid: z.string(),
 });
 const answerSchema = z.object({
-  data: z.object({ repository: z.object({ pullRequest: pullRequestSchema.nullable() }) }).catchall(z.unknown()),
+  data: z.object({ viewer: z.object({ login: z.string().min(1) }).optional(), repository: z.object({ pullRequest: pullRequestSchema.nullable() }) }).catchall(z.unknown()),
   errors: z.array(z.object({
     type: z.string().optional(),
     message: z.string().optional(),
@@ -40,21 +42,23 @@ const answerSchema = z.object({
 });
 type Answer = z.infer<typeof answerSchema>;
 
-const COMMENT = 'id url createdAt lastEditedAt body author{login}';
+const COMMENT = 'id url createdAt lastEditedAt body author{login __typename}';
 
 /** One request for every listed thread, by id: the number of threads in the pull request does not
  *  matter. Each thread is its own field, so an error of one leaves the others. */
-function threadsQuery(count: number): string {
+function threadsQuery(count: number, window?: 'after-reply'): string {
+  const recent = REVIEW_THREAD_LIMITS.lastComments + (window === 'after-reply' ? 1 : 0);
   const aliases = Array.from({ length: count }, (_, index) => `t${index}`);
   return `query($owner:String!,$name:String!,$number:Int!${aliases.map((alias) => `,$${alias}:ID!`).join('')}){
-repository(owner:$owner,name:$name){pullRequest(number:$number){id url state headRefOid}}
+viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$number){id url state headRefOid}}
 ${aliases.map((alias) => `${alias}:node(id:$${alias}){...Thread}`).join('\n')}}
-fragment Thread on Node{__typename ...on PullRequestReviewThread{id isResolved isOutdated path line originalLine pullRequest{id}
-opening:comments(first:1){nodes{${COMMENT}}} comments(last:${REVIEW_THREAD_LIMITS.lastComments}){totalCount nodes{${COMMENT}}}}}`;
+fragment Thread on Node{__typename ...on PullRequestReviewThread{id viewerCanResolve viewerCanReply isResolved isOutdated path line originalLine pullRequest{id}
+opening:comments(first:1){nodes{${COMMENT}}} comments(last:${recent}){totalCount nodes{${COMMENT}}}}}`;
 }
 
 function toComment({ id, url, createdAt, lastEditedAt, body, author }: z.infer<typeof commentSchema>): ReviewThreadComment {
-  return { id, url, createdAt, ...(lastEditedAt ? { editedAt: lastEditedAt } : {}), author: author?.login || 'ghost', ...readableCommentText(body) };
+  return { id, url, createdAt, ...(lastEditedAt ? { editedAt: lastEditedAt } : {}), author: author?.login || 'ghost',
+    ...(author?.__typename ? { authorIsBot: author.__typename === 'Bot' } : {}), ...readableCommentText(body) };
 }
 
 const typeSchema = z.object({ __typename: z.string() });
@@ -73,7 +77,8 @@ function readThread(threadId: string, alias: string, answer: Answer, pr: z.infer
   if (type.success && type.data.__typename !== 'PullRequestReviewThread') return { state: 'foreign', threadId };
   const parsed = threadSchema.safeParse(answer.data[alias]);
   if (!parsed.success) return unread(UNKNOWN_FORM);
-  const { pullRequest, opening, comments: { totalCount, nodes: last }, isResolved, isOutdated, path, line, originalLine } = parsed.data;
+  if (parsed.data.id !== threadId) return unread(UNKNOWN_FORM);
+  const { viewerCanResolve, viewerCanReply, pullRequest, opening, comments: { totalCount, nodes: last }, isResolved, isOutdated, path, line, originalLine } = parsed.data;
   if (pullRequest.id !== pr.id) return { state: 'foreign', threadId };
   const nodes = [...opening.nodes.filter(({ id }) => !last.some((comment) => comment.id === id)), ...last];
   if (nodes.length === 0) return unread('GitHub returned no comment of this thread.');
@@ -82,6 +87,8 @@ function readThread(threadId: string, alias: string, answer: Answer, pr: z.infer
   const shownLine = line ?? originalLine;
   return {
     state: 'read', threadId, isResolved, isOutdated, path, ...(shownLine ? { line: shownLine } : {}),
+    ...(viewerCanResolve !== undefined ? { viewerCanResolve } : {}),
+    ...(viewerCanReply !== undefined ? { viewerCanReply } : {}),
     commentCount: Math.max(totalCount, nodes.length), comments: nodes.map(toComment),
   };
 }
@@ -92,17 +99,20 @@ export async function readGithubReviewThreads(
   { owner, repo }: Repository,
   number: number,
   threadIds: readonly string[],
+  window?: 'after-reply',
 ): Promise<PullRequestReviewThreads> {
   const ids = Object.fromEntries(threadIds.map((id, index) => [`t${index}`, id]));
-  const out = await run(threadsQuery(threadIds.length), { owner, name: repo, number, ...ids }).catch((error: unknown) => {
+  const out = await run(threadsQuery(threadIds.length, window), { owner, name: repo, number, ...ids }).catch((error: unknown) => {
     if (error instanceof ForgeRateLimitedError) throw error;
     throw new Error(ghFailureReason(error), { cause: error });
   });
   const answer = answerSchema.safeParse(JSON.parse(out));
   if (!answer.success) throw new Error(UNKNOWN_FORM);
+  if (answer.data.errors?.some(({ path }) => !/^t\d+$/.test(String(path?.[0])))) throw new Error(UNKNOWN_FORM);
   const { pullRequest } = answer.data.data.repository;
   if (!pullRequest) throw new Error(`GitHub has no pull request ${owner}/${repo}#${number}.`);
   return {
+    ...(answer.data.data.viewer ? { viewerLogin: answer.data.data.viewer.login } : {}),
     url: pullRequest.url,
     state: ({ OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' } as const)[pullRequest.state],
     headSha: pullRequest.headRefOid.toLowerCase(),
@@ -115,10 +125,11 @@ export async function fetchGithubReviewThreads(
   repository: Repository | null,
   number: number,
   threadIds: readonly string[],
+  window?: 'after-reply',
 ): Promise<PullRequestReviewThreads> {
   if (isGithubDryRun()) return mockReviewThreads(number, threadIds);
   if (!repository) throw new Error('This project has no GitHub remote.');
-  return readGithubReviewThreads(refStatusGraphql(project.repoRoot, githubContext(project), 'prReviewThreads'), repository, number, threadIds);
+  return readGithubReviewThreads(refStatusGraphql(project.repoRoot, githubContext(project), 'prReviewThreads'), repository, number, threadIds, window);
 }
 
 function mockReviewThreads(number: number, threadIds: readonly string[]): PullRequestReviewThreads {

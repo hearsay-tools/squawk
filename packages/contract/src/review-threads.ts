@@ -29,6 +29,10 @@ export const reviewThreadProposalSchema = z.object({
   recommendation: z.enum(['resolve', 'return']),
   proposedReply: z.string().trim().min(1).max(L.proposedReply).optional(),
   fixCommit: fullSha.optional(),
+  answeredAt: z.iso.datetime({ offset: true }).optional(),
+  /** Squawk follow-ups only. A previous attempt may already have posted the reply. */
+  retryResolution: z.boolean().optional(),
+  retryReason: z.string().max(300).optional(),
 }).strict();
 export type ReviewThreadProposal = z.infer<typeof reviewThreadProposalSchema>;
 
@@ -50,7 +54,7 @@ export type ReviewThreadChoice = z.infer<typeof reviewThreadChoiceSchema>;
 export const reviewThreadChangeSchema = z.enum(['new_comment', 'edited', 'comment_deleted', 'resolved', 'reopened', 'deleted']);
 export type ReviewThreadChange = z.infer<typeof reviewThreadChangeSchema>;
 
-/** One thread in the outcome that the agent gets. A `changed` thread carries no choice and no note. A
+/** One thread in the saved outcome. Only returned threads go to the agent. A `changed` thread carries no choice and no note. A
  *  thread that the person already saw as deleted is `deleted`. */
 export const reviewThreadOutcomeSchema = z.discriminatedUnion('outcome', [
   z.object({
@@ -59,11 +63,14 @@ export const reviewThreadOutcomeSchema = z.discriminatedUnion('outcome', [
     url: z.string().optional(),
     outcome: reviewThreadChoiceSchema,
     operatorNote: z.string().optional(),
-    /** The agent's own proposed reply, given back for `resolve`: a fresh session does not know it. */
+    /** Version the operator chose to leave open. */
+    seen: z.string().optional(),
+    /** Old cards only, from before Squawk resolved the thread. */
     agentReply: z.string().optional(),
   }),
   z.object({ threadId: z.string(), url: z.string().optional(), outcome: z.literal('changed'), reason: reviewThreadChangeSchema }),
   z.object({ threadId: z.string(), outcome: z.literal('deleted') }),
+  z.object({ threadId: z.string(), url: z.string().optional(), outcome: z.literal('failed'), message: z.string() }),
 ]);
 export type ReviewThreadOutcome = z.infer<typeof reviewThreadOutcomeSchema>;
 
@@ -82,6 +89,7 @@ export const reviewThreadCommentSchema = z.object({
   /** The forge's own address of this comment. */
   url: httpsUrl,
   author: z.string().min(1),
+  authorIsBot: z.boolean().optional(),
   createdAt: z.string(),
   /** The last edit of the text; absent for a comment that was never edited. */
   editedAt: z.string().optional(),
@@ -99,6 +107,8 @@ export const reviewThreadReadSchema = z.discriminatedUnion('state', [
     state: z.literal('read'),
     threadId: z.string(),
     isResolved: z.boolean(),
+    viewerCanResolve: z.boolean().optional(),
+    viewerCanReply: z.boolean().optional(),
     isOutdated: z.boolean(),
     path: z.string(),
     /** For an outdated thread, the line it was written on. */
@@ -118,6 +128,7 @@ export const pullRequestReviewThreadsSchema = z.object({
   url: httpsUrl,
   state: z.enum(['open', 'closed', 'merged']),
   headSha: z.string(),
+  viewerLogin: z.string().min(1).optional(),
   /** One entry for each asked id, in the asked order. */
   threads: z.array(reviewThreadReadSchema),
 });
@@ -130,7 +141,7 @@ export const cardThreadsResponseSchema = z.discriminatedUnion('available', [
 ]);
 export type CardThreadsResponse = z.infer<typeof cardThreadsResponseSchema>;
 
-const FIELD_PREFIXES = ['choice', 'note', 'seen'] as const;
+const FIELD_PREFIXES = ['choice', 'note', 'seen', 'reply', 'actor'] as const;
 export type ReviewThreadFieldName = (typeof FIELD_PREFIXES)[number];
 
 /** The card field, and so the submit value, that holds one part of the answer about one thread. */
@@ -139,10 +150,11 @@ export function reviewThreadFieldId(name: ReviewThreadFieldName, threadId: strin
 }
 
 /** A submit: for each listed thread `seen:<id>`, `choice:<id>` unless the thread was seen as deleted, and
- *  an optional `note:<id>`. */
+ *  an optional private `note:<id>` on return, or `actor:<id>` and an optional public `reply:<id>` on resolve. */
 export const reviewThreadsSubmitSchema = z.record(z.string(), z.string().max(L.note)).refine(
-  (values) => Object.keys(values).every((key) => FIELD_PREFIXES.some((prefix) => key.startsWith(`${prefix}:`))),
-  'takes choice:<threadId>, seen:<threadId> and note:<threadId> only',
+  (values) => Object.keys(values).length <= L.threads * FIELD_PREFIXES.length
+    && Object.keys(values).every((key) => key.length <= 64 && FIELD_PREFIXES.some((prefix) => key.startsWith(`${prefix}:`))),
+  'takes choice, seen, note, reply and actor fields for up to ten threads only',
 );
 export type ReviewThreadsSubmit = z.infer<typeof reviewThreadsSubmitSchema>;
 

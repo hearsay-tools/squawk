@@ -1,5 +1,6 @@
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import {
+  cardNeedsAttention,
   pruneClosedCards,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
@@ -15,6 +16,7 @@ import {
   commitAutoClearedCards,
   formatAutoClearCardNotice,
   noticeParentRunId,
+  laterTimestamp,
   type AutoClearMatch,
 } from '../workflows/run/card-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
@@ -30,7 +32,7 @@ import { BoundedProjectPoller } from './bounded-project-poller.ts';
  * with `notify: 'while-open'`, and NEVER triggers `Continue` on settled tasks.
  *
  * It also re-runs a kind's `checkOpen` on open cards and clears a card after
- * `BLOCKED_READS_TO_CLEAR` blocked reads in a row (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
+ * one confirmed blocked read for deferred alerts, otherwise `BLOCKED_READS_TO_CLEAR` in a row (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
  */
 
 const PAGE_LIMIT = 64;
@@ -219,6 +221,25 @@ export function applyBlockedClearToRun(
   }), manager);
 }
 
+/** Publish the alert transition to connected clients. Never apply an old read to a new decision. */
+function refreshOpenCard(store: RunStore, target: OpenCheckTarget, head?: string): void {
+  const { runId, card } = target;
+  const run = store.getRun(runId);
+  if (!run || store.claims.writeRefusal(runId)) return;
+  const family = familyOf(run);
+  if (!store.claims.claimFamilies([family]).has(family)) return;
+  const fresh = store.getRun(runId);
+  if (!fresh?.cards || fresh.archived || fresh.pendingFinish?.prKey === target.prKey) return;
+  const current = fresh.cards.find(entry => entry.id === card.id);
+  if (current?.phase !== 'open' || cardWriting(current) !== cardWriting(card)) return;
+  const { attentionAfter: _after, ...visible } = current;
+  // A head change invalidates every choice on the card. Alert-only changes keep the same content version.
+  const next = head
+    ? { ...visible, payload: { ...visible.payload, expectedHeadSha: head }, updatedAt: laterTimestamp(visible.updatedAt) }
+    : { ...visible, touchedAt: laterTimestamp(visible.touchedAt) };
+  store.updateRun(runId, { cards: fresh.cards.map(entry => entry.id === card.id ? next : entry) });
+}
+
 /** Open cards on `runIds` whose kind re-checks them; never a `submitting` card or the Pending Finish PR. */
 function openCheckTargets(store: RunStore, runIds: readonly string[], sweep: CardSweep): OpenCheckTarget[] {
   const targets: OpenCheckTarget[] = [];
@@ -250,8 +271,9 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
   }
 
   private async sweepProject(sweep: CardSweep, project: ArchiveProject, signal: AbortSignal, current: () => boolean): Promise<void> {
+    let collected: CandidateCollection | undefined;
     try {
-      const collected = await this.collectCandidates(project, current, sweep.batch());
+      collected = await this.collectCandidates(project, current, sweep.batch());
       if (!collected || !current()) return;
       if (collected.runIds.length === 0) {
         this.setCursor(project.id, collected.nextCursor);
@@ -266,9 +288,19 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     } catch (error) {
       // A failed lookup or store error breaks consecutive blocked reads.
       this.breakStreaks(project.id);
-      if (error instanceof ForgeRateLimitedError) return;
-      this.recordFailure(project.id);
+      if (!(error instanceof ForgeRateLimitedError)) this.recordFailure(project.id);
+      // Do not let a failed merge lookup or its backoff hide a decision on an open thread.
+      if (collected && current()) await this.releaseUnread(project, collected.runIds, sweep, current);
     }
+  }
+
+  private async releaseUnread(project: ArchiveProject, runIds: readonly string[], sweep: CardSweep, current: () => boolean): Promise<void> {
+    await this.deps.withStore(project, async (store, valid) => {
+      if (!current() || !valid()) return;
+      for (const target of openCheckTargets(store, runIds, sweep)) {
+        if (target.card.attentionAfter) refreshOpenCard(store, target);
+      }
+    });
   }
 
   private readonly streaks = new Map<string, BlockedStreak>();
@@ -314,7 +346,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
 
   /**
    * Read open cards' `checkOpen`; clear a card at once when it has `BLOCKED_READS_TO_CLEAR` blocked
-   * reads in a row. A stale tick stops reading; only the card whose read outlasted it resets.
+   * reads in a row (one for a deferred alert). A stale tick stops reading; only the card whose read outlasted it resets.
    */
   private async recheckOpenCards(project: ArchiveProject, runIds: readonly string[], sweep: CardSweep, current: () => boolean): Promise<void> {
     const forge = this.deps.forge?.(project);
@@ -336,9 +368,15 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
       }
       if (check.state !== 'blocked') {
         this.streaks.delete(streakKey(target));
+        const head = check.state === 'ok' ? check.refreshHeadSha : undefined;
+        if (head || (target.card.attentionAfter && (check.state === 'unknown' || check.alert || cardNeedsAttention(target.card)))) {
+          await this.deps.withStore(project, async (store, valid) => {
+            if (current() && valid()) refreshOpenCard(store, target, head);
+          });
+        }
         continue;
       }
-      if (this.countBlocked(project.id, target)) await this.clearBlocked(project, { ...target, reason: check.reason }, current);
+      if (target.card.attentionAfter || this.countBlocked(project.id, target)) await this.clearBlocked(project, { ...target, reason: check.reason }, current);
     }
   }
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { deriveAttention, needsYou, rungNeedsYou, type AttentionInput, type AttentionRung } from './attention.ts';
-import { hasBlockingOpenCard, openCardsOf } from './cards.ts';
+import { hasBlockingOpenCard, attentionCardsOf } from './cards.ts';
 import { isLiveStatus, isOpenWorkerStatus, isUnread, type ReadStateInput } from './run-predicates.ts';
 import type { RunSummary } from './runs.ts';
 
@@ -90,7 +90,7 @@ function earliestIso(times: Iterable<string | undefined>): string | undefined {
 export function needsYouSince(run: NeedsYouSinceInput): string | undefined {
   const { rung } = deriveAttention(run);
   if (rung === 'needs-permission') return run.permissionSince;
-  const cards = openCardsOf(run);
+  const cards = attentionCardsOf(run);
   if (rung === 'needs-you' || hasBlockingOpenCard(run)) {
     return run.humanWaitSince ?? earliestIso(cards.filter((card) => card.blocking).map((card) => card.createdAt)) ?? run.replySince;
   }

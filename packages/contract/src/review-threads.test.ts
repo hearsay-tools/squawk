@@ -46,6 +46,10 @@ describe('the review_threads card contract', () => {
 
   it('takes a submit of its own fields only', () => {
     expect(reviewThreadsSubmitSchema.safeParse({ [`choice:${THREAD}`]: 'resolve', [`seen:${THREAD}`]: 'c1' }).success).toBe(true);
+    expect(reviewThreadsSubmitSchema.safeParse({ 'actor:A': 'ada', 'reply:A': '  exact  ' }).data?.['reply:A']).toBe('  exact  ');
+    expect(reviewThreadsSubmitSchema.safeParse({ 'reply:A': 'X'.repeat(601) }).success).toBe(false);
+    expect(reviewThreadsSubmitSchema.safeParse({ ['actor:' + 'T'.repeat(59)]: 'ada' }).success).toBe(false);
+    expect(reviewThreadsSubmitSchema.safeParse(Object.fromEntries(Array.from({ length: 51 }, (_, n) => [`choice:${n}`, 'leave']))).success).toBe(false);
     expect(reviewThreadsSubmitSchema.safeParse({ followUp: 'x' }).success).toBe(false);
   });
 

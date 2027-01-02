@@ -109,6 +109,16 @@ describe('supervisor-cards helpers', () => {
     expect(submittingButtonLabel({ notify: 'while-open' }, 'done')).toBe('Submitting…')
   })
 
+  it('only offers to continue a settled review when the operator returns work to the agent', () => {
+    const card = makeCard({ kind: 'review_threads', notify: 'always' })
+    const resolve = { 'choice:A': 'resolve', 'reply:A': 'return', 'choice:B': 'leave' }
+    expect(submitButtonLabel(card, 'done', undefined, resolve)).toBe('Send choices')
+    expect(submittingButtonLabel(card, 'done', resolve)).toBe('Submitting…')
+    const mixed = { ...resolve, 'choice:B': 'return' }
+    expect(submitButtonLabel(card, 'done', undefined, mixed)).toBe('Send choices & continue')
+    expect(submittingButtonLabel(card, 'done', mixed)).toBe('Continuing…')
+  })
+
   it('shows barrier counter only when more than one blocking card is open', () => {
     expect(barrierCounterLabel(0)).toBeUndefined()
     expect(barrierCounterLabel(1)).toBeUndefined()

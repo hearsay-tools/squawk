@@ -77,17 +77,19 @@ export type CardRunContext = Pick<RunRecord, 'id' | 'branch' | 'pullRequestUrl' 
 
 export interface CardCreateContext {
   readonly run: CardRunContext;
+  /** Submitted and open cards on this key, newest last. */
+  readonly previous?: readonly SupervisorCard[] | undefined;
   readonly services?: CardTaskServices | undefined;
 }
 
 export type CardCreateCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly attentionAfter?: string | undefined }
   | { readonly ok: false; readonly code: SquawkActionErrorCode; readonly message: string };
 
 /** Result of a kind's re-check on an open card (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §4).
  *  `unknown` (a failed or unconfirmed read) never counts toward a clear and resets the card's count. */
 export type CardOpenCheck =
-  | { readonly state: 'ok' }
+  | { readonly state: 'ok'; readonly alert?: boolean; readonly refreshHeadSha?: string }
   | { readonly state: 'blocked'; readonly reason: string }
   | { readonly state: 'unknown' };
 
@@ -141,6 +143,8 @@ export interface CardExecuteContext<
 }
 
 export interface CardExecutionResult {
+  /** A non-blocking choice completed entirely in the cockpit, without agent work. */
+  readonly skipDelivery?: boolean | undefined;
   readonly outcomeSummary: string;
   readonly outcomeData?: Record<string, unknown> | undefined;
   /** Handler delivered the answer directly to a live runner tool call (spec R5): detach from barrier instead of bundling. */
@@ -186,6 +190,8 @@ export interface CardKindDefinition<
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
   checkCreate?(input: TInput, ctx: CardCreateContext): Promise<CardCreateCheck> | CardCreateCheck;
+  /** Project a persisted outcome for agent delivery, including on recovery. Null suppresses it. */
+  agentOutcome?(card: Pick<SupervisorCard, 'pr' | 'outcomeData'>): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | null;
   readonly sweep?: CardSweep;
   /** Re-run by the card sweep on each open card; two `blocked` reads in a row clear the card. */
   checkOpen?(card: SupervisorCard, ctx: CardOpenCheckContext): Promise<CardOpenCheck>;

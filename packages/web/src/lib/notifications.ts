@@ -1,5 +1,5 @@
 import { savedRunTitle } from '@open-mercato/cezar-api-client/contract/github-task-title'
-import { hasOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
+import { hasAttentionCard, attentionCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunSummary, RunStatus } from '@open-mercato/cezar-api-client'
 import { ATTENTION_RANK, deriveAttention, wantsAttention } from './attention'
 
@@ -132,8 +132,8 @@ export interface RunNotificationContent {
  *  quiet run wants attention solely because of open supervisor cards, describe the pending action. */
 export function describeRunNotification(run: RunSummary): RunNotificationContent {
   const attention = deriveAttention(run)
-  if (ATTENTION_RANK[attention.bucket] > ATTENTION_RANK.waiting && hasOpenCard(run)) {
-    const cards = openCardsOf(run)
+  if (ATTENTION_RANK[attention.bucket] > ATTENTION_RANK.waiting && hasAttentionCard(run)) {
+    const cards = attentionCardsOf(run)
     const body = cards.length === 1 && cards[0] ? `Action needed: ${cards[0].title}` : `${cards.length} actions needed`
     return {
       title: savedRunTitle(run),

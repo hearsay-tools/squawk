@@ -1,5 +1,5 @@
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
+import { cardNeedsAttention } from '@open-mercato/cezar-api-client/contract/cards'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 
 export interface NeedsYouTab {
@@ -11,7 +11,7 @@ export interface NeedsYouTab {
  *  ask. Match its shown wait by sequence so a card and its wait count only once, without
  *  loading the transcript or the card view registry into the task layout. */
 function needsYouTab(run: ApiRun): NeedsYouTab | undefined {
-  const cards = (run.cards ?? []).filter(card => isOpenCardPhase(card.phase))
+  const cards = (run.cards ?? []).filter(card => cardNeedsAttention(card))
   const standalone = run.waits?.some(wait => wait.kind === 'human' && questionWaits({ waits: [wait] }) &&
     !cards.some(card => card.kind === 'question' && card.payload.askSeq === wait.askSeq)) ?? false
   const count = cards.length + Number(standalone)

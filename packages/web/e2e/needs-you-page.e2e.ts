@@ -170,12 +170,24 @@ it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its ow
     expect(Math.min(...targets)).toBeGreaterThanOrEqual(44)
     expect(browser.evaluate('document.documentElement.scrollWidth')).toBe(width)
   }
-  clickAction('review_threads', 'Leave open')
+  const first = `${card} [data-thread="1"]`
+  const second = `${card} [data-thread="2"]`
+  expect(browser.count(`${card} [data-slot="review-thread-choice"] [aria-pressed="true"]`)).toBe(0)
+  expect(browser.count(`${card} [data-action="card-submit"]:disabled`)).toBe(1)
+  browser.click(`${first} [data-value="resolve"]`)
+  const reply = width === 360 ? '' : 'Fixed the totals for each currency.'
+  browser.fill(`${first} textarea`, reply)
+  browser.click(`${second} [data-value="return"]`)
+  browser.fill(`${second} textarea`, 'Check JPY rounding.')
+  const summary = `${card} [data-slot="review-threads-writes"]`
+  settleVisual(browser, summary)
+  expect(browser.text(summary)).toBe(`Squawk will post ${reply ? '1 reply' : 'no replies'} and resolve 1 thread on GitHub as @alex.`)
+  expect(browser.evaluate('window.writes')).toEqual([])
   clickAction('review_threads', 'Send 2 choices')
   browser.waitForFunction(`document.querySelector('${card}') === null`)
   expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.threads}/submit`, body: { updatedAt: expect.any(String), values: {
-    'choice:PRRT_totals': 'leave', 'note:PRRT_totals': '', 'seen:PRRT_totals': 'open C2 unedited 2',
-    'choice:PRRT_rounding': 'return', 'note:PRRT_rounding': '', 'seen:PRRT_rounding': 'open C3 unedited 1',
+    'choice:PRRT_totals': 'resolve', 'reply:PRRT_totals': reply, 'actor:PRRT_totals': 'alex', 'seen:PRRT_totals': 'open C2 unedited 2',
+    'choice:PRRT_rounding': 'return', 'note:PRRT_rounding': 'Check JPY rounding.', 'seen:PRRT_rounding': 'open C3 unedited 1',
   } } }])
 })
 
