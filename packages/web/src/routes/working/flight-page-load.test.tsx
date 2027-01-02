@@ -36,28 +36,40 @@ function page() {
   </MemoryRouter></QueryClientProvider>
 }
 
-it('shows the tasks without the lock, which only a wide page fetches', async () => {
+const select = () => fireEvent.click(document.querySelector('[data-flight-key]')!)
+function widen() {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-  const narrow = render(page())
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1440, 900))
+}
+
+// First: a loaded module stays loaded for the rest of the file.
+it('shows the tasks without the lock on a narrow page, which never fetches it', () => {
+  render(page())
   expect(screen.getByRole('link', { name: 'Task a' })).toBeTruthy()
   expect(lock.load).not.toHaveBeenCalled()
-  narrow.unmount()
+})
 
-  let arrive = () => {}
-  lock.load.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'))
-    .mockReturnValueOnce(new Promise(resolve => { arrive = resolve }))
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1440, 900))
+it('stays in place when the lock does not load, and the panel closes', async () => {
+  widen()
+  lock.load.mockRejectedValueOnce(new Error('offline'))
   render(page())
-  // Before any selection: the server can be away when the user makes one.
-  await waitFor(() => expect(lock.load).toHaveBeenCalledOnce())
-
-  // A chunk that does not arrive leaves the page in place.
-  fireEvent.click(document.querySelector('[data-flight-key]')!)
-  expect((await screen.findByRole('alert')).textContent).toContain('Could not load the task details.')
-  expect(lock.load).toHaveBeenCalledTimes(2)
+  select()
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not load the task details.')
+  expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Task a' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
+})
 
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+it('fetches the lock before a selection, and shows it when it arrives', async () => {
+  widen()
+  lock.load.mockClear()
+  let arrive = () => {}
+  lock.load.mockReturnValueOnce(new Promise(resolve => { arrive = resolve }))
+  render(page())
+  await waitFor(() => expect(lock.load).toHaveBeenCalledOnce())
+  select()
   expect(screen.getByText('Loading task details…')).toBeTruthy()
   arrive()
   expect(await screen.findByRole('region', { name: 'Lock' })).toBeTruthy()
