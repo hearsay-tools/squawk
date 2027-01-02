@@ -83,7 +83,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
   const unreadProjects = useUnreadProjects(data)
   const unreadable = data.index.data?.unread
   const origin = filters.origin ?? 'all'
-  const staleError = useStaleListError(data)
+  const { staleError, projectsError } = useListErrors(data)
   const stale = staleError !== undefined
   const bulk = useArchiveRead(rows, stale || data.queryDraft.trim() !== filters.query.trim())
   const filtered = hasActiveFilters(filters)
@@ -137,7 +137,11 @@ function useWorkspaceFinishedSource(): FinishedSource {
     },
     metrics,
     actions: useTaskRowActions(),
-    references: { requests: React.useMemo(() => buildGlobalReferenceRequests(visible), [visible]) },
+    references: {
+      requests: React.useMemo(() => buildGlobalReferenceRequests(visible), [visible]),
+      // Also during the automatic retry of a failed read: it can still answer.
+      repoPending: !projects.isFetched,
+    },
     empty: unexplained ? workspaceEmpty(view, filtered, remote.hostStatusEntries) : undefined,
     footer: filtered
       ? undefined
@@ -157,7 +161,7 @@ function useWorkspaceFinishedSource(): FinishedSource {
     sections,
     notices: (
       <>
-        <WorkspaceUnreadNotice staleError={staleError} unread={unreadProjects} onRetry={() => retryWorkspace(data)} />
+        <WorkspaceUnreadNotice staleError={staleError} projectsError={projectsError} unread={unreadProjects} onRetry={() => retryWorkspace(data)} />
         <HostIndexStatusStrip
           entries={remote.hostStatusEntries}
           excludedBulkHosts={excludedHosts(rows, shownUnread)}
@@ -192,16 +196,18 @@ function retryWorkspace({ index, projects }: WorkspaceData) {
   void projects.refetch()
 }
 
-/** Why the page shows an old list: both reads answered before, and the last one of either failed. */
-function useStaleListError({ index, projects }: WorkspaceData): string | undefined {
+/** `staleError`: the last read of a list that answered before failed, so the page shows an old list.
+ *  `projectsError`: the projects never answered. The tasks still show, without project details. */
+function useListErrors({ index, projects }: WorkspaceData): { staleError?: string | undefined; projectsError?: string | undefined } {
   const indexFailure = useFailedRead(workspaceQueryKeys.runsIndex, RUNS_INDEX_POLL)
   const projectsFailure = useFailedRead(workspaceQueryKeys.projects)
-  if (index.data === undefined || projects.data === undefined) return undefined
-  return (indexFailure ?? projectsFailure)?.message
+  if (index.data === undefined) return {}
+  if (projects.data === undefined) return { staleError: indexFailure?.message, projectsError: projectsFailure?.message }
+  return { staleError: (indexFailure ?? projectsFailure)?.message }
 }
 
 function workspaceLoad(data: WorkspaceData, staleError: string | undefined): FinishedLoad {
-  const error = data.index.error ?? data.projects.error
+  const { error } = data.index
   if (error && staleError === undefined) {
     return {
       state: 'page-failed',

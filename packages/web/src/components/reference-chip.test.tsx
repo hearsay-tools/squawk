@@ -1,10 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { ReferenceStatus } from '@open-mercato/cezar-api-client'
 
 import { ReferenceChip, useCloseReferenceCard } from './reference-chip'
+import { ReferenceStatusProvider } from './reference-status'
+import { createQueryClient } from '@/api/query-client'
 import { REFERENCE_CONFLICT, REFERENCE_STATUS } from '@/lib/reference-status'
 
 beforeAll(() => {
@@ -443,5 +446,22 @@ describe('ReferenceChip with an in-app destination (#692)', () => {
 
     expect(chip.getAttribute('href')).toBe('https://github.com/o/r/pull/402')
     expect(chip.getAttribute('target')).toBe('_blank')
+  })
+})
+
+describe('ReferenceChip while the projects are still being read', () => {
+  const href = (chip: React.ReactElement) => chipOf(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter><ReferenceStatusProvider requests={[]} repoPending>{chip}</ReferenceStatusProvider></MemoryRouter>
+    </QueryClientProvider>,
+  ).getAttribute('href')
+
+  it.each([
+    { name: 'has no link for a URL of an unknown repository', props: {}, expected: null },
+    { name: 'keeps an in-app destination', props: { to: '/p/api/tasks/r1/pr/402' }, expected: '/p/api/tasks/r1/pr/402' },
+    { name: 'keeps the link of a remote host, whose projects are another read', props: { hostId: 'remote' }, expected: PR.url },
+    { name: 'keeps the link when the surface names the repository', props: { repoBase: 'https://github.com/other/repo' }, expected: PR.url },
+  ])('$name', ({ props, expected }) => {
+    expect(href(<ReferenceChip reference={PR} taskTitle="t" {...props} />)).toBe(expected)
   })
 })

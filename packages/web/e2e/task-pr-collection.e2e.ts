@@ -68,7 +68,8 @@ afterAll(async () => {
 function assertDestinations() {
   const destinations = browser.waitForValue<string[]>(`(() => {
     const list = document.querySelector('${panel}')
-    return list ? [...list.querySelectorAll('a')].map(a => a.getAttribute('href')) : null
+    // Until the projects answer, a reference is text without a link.
+    return list && !list.querySelector('[data-inert]') ? [...list.querySelectorAll('a')].map(a => a.getAttribute('href')) : null
   })()`)
   expect(destinations).toEqual([...numbers.map(taskPath), `/p/${project}/tasks/${id}/issue/142`])
 }
@@ -208,6 +209,8 @@ describe('complete task PR collection', () => {
     })()`, () => true, panel)
     expect(sizes.height).toBeLessThanOrEqual(624)
     expect(sizes.scroll).toBeGreaterThan(sizes.client)
+    // The list shows before the projects answer; a reference becomes a link when they do.
+    browser.waitForValue(`!!document.querySelector('${panel} a[href$="/pr/324"]')`)
     browser.evaluate(`document.querySelector('${panel} a[href$="/pr/324"]').scrollIntoView({ block: 'nearest' })`)
     await nativeTap(`${panel} a[href$="/pr/324"]`, `location.pathname.endsWith('/tasks/long/pr/324')`)
     pathShown(browser, path => path.endsWith('/tasks/long/pr/324'))

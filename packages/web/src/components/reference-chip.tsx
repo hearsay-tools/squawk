@@ -67,6 +67,20 @@ function isLocalReferenceStatus(
   return !url || (repoBase !== undefined && isOwnRepoReference({ kind, number: number ?? 0, url }, repoBase))
 }
 
+/** No controls: the surface asks for none, or the reference has a URL and no proven place in the
+ *  cockpit while its project's repository is still being read. A remote host's projects come from
+ *  another read. */
+function chipIsInert({ inertSurface, pending, to, url, hostId, repoBase }: {
+  inertSurface: boolean
+  pending: boolean | undefined
+  to: string | undefined
+  url: string | undefined
+  hostId: string | undefined
+  repoBase: RepoBase | undefined
+}): boolean {
+  return inertSurface || pending === true && !to && !!url && hostId === undefined && repoBase === undefined
+}
+
 function chipIsConflicting(
   kind: ChipKind,
   explicitConflicting: boolean | undefined,
@@ -238,7 +252,7 @@ export function ReferenceChip({
   fullPage = false,
   className,
   plain = false,
-  inert = false,
+  inert: inertSurface = false,
 }: {
   reference: { kind: 'PR' | 'Issue'; number?: number | undefined; url?: string | undefined }
   taskTitle: string
@@ -285,6 +299,7 @@ export function ReferenceChip({
   // has always painted.
   const scope = useReferenceScope()
   const repoBase = explicitRepoBase ?? scope.repoBase
+  const inert = chipIsInert({ inertSurface, pending: scope.repoPending, to, url, hostId, repoBase })
   const localStatus = isLocalReferenceStatus(kind, number, url, repoBase)
   const entry = useReferenceStatus(kind, localStatus ? number : undefined, projectId, hostId)
   const status = explicitStatus ?? entry.status

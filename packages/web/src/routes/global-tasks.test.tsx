@@ -131,6 +131,7 @@ function stubFetch({
   truncated = [] as string[],
   indexStatus = 200,
   projectsStatus = 200,
+  projectsAnswer,
   archiveStatus = 200,
   costMetrics = true,
   refStatus,
@@ -142,6 +143,8 @@ function stubFetch({
   truncated?: string[]
   indexStatus?: number
   projectsStatus?: number
+  /** Holds the registry's answer until it resolves. */
+  projectsAnswer?: Promise<void>
   archiveStatus?: number
   costMetrics?: boolean
   /** Per-project chip status, as the forge would answer it. Absent = the forge is unreachable,
@@ -209,8 +212,11 @@ function stubFetch({
         }),
     },
     { method: 'POST', path: /^\/api\/v1\/p\/([^/]+)\/runs\/([^/]+)\/continue$/, respond: () => jsonResponse({ ok: true }) },
-    { path: '/api/v1/projects', respond: () => projectsStatus === 200
-      ? jsonResponse({ projects, bootProject: 'api', projectsDir: '/repos' }) : jsonResponse({ error: 'registry unreadable' }, projectsStatus) },
+    { path: '/api/v1/projects', respond: async () => {
+      await projectsAnswer
+      return projectsStatus === 200
+        ? jsonResponse({ projects, bootProject: 'api', projectsDir: '/repos' }) : jsonResponse({ error: 'registry unreadable' }, projectsStatus)
+    } },
     {
       path: '/api/v1/workspace/runs-index',
       respond: () => {
@@ -792,6 +798,66 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     expect(issue.textContent).toContain('#7')
   })
 
+  it('lists tasks before the projects answer, and links a reference only when its repository is known', async () => {
+    let answer = () => {}
+    stubArchive({ projectsAnswer: new Promise(resolve => { answer = resolve }) })
+    const client = createQueryClient()
+    renderPage(client, '/finished?archived=1')
+    await screen.findByText('Add checkout endpoint')
+    const row = document.querySelector<HTMLElement>('[data-slot="global-task-row"][data-run-id="a1"]')!
+    const own = () => row.querySelector('[data-slot="pr-chip"]')!
+    expect(own().textContent).toContain('#42')
+    fireEvent.click(within(row).getByRole('button', { name: /Show all \d+ references/ }))
+    await screen.findByText('References')
+    expect([...document.querySelectorAll('a[data-slot$="-chip"]')].map(link => link.getAttribute('href'))).toEqual([])
+
+    await act(async () => answer())
+    await waitFor(() => expect(own().getAttribute('href')).toBe('/p/api/tasks/a1/pr/42'))
+    expect(screen.getByText('References')).toBeTruthy()
+
+    // A later read that has not answered takes neither the rows nor the links away.
+    stubArchive({ projectsAnswer: new Promise(() => {}) })
+    act(() => { void client.invalidateQueries({ queryKey: workspaceQueryKeys.projects }) })
+    await waitFor(() => expect(client.isFetching({ queryKey: workspaceQueryKeys.projects })).toBe(1))
+    expect(own().getAttribute('href')).toBe('/p/api/tasks/a1/pr/42')
+    expect(screen.queryByText('Loading tasks…')).toBeNull()
+  })
+
+  it('keeps the tasks when the projects cannot be read, links references to GitHub, and recovers on Retry', async () => {
+    stubArchive({ projectsStatus: 500 })
+    const client = createQueryClient()
+    renderPage(client, '/finished?archived=1')
+    await screen.findByText('Add checkout endpoint')
+    const own = () => document.querySelector('[data-slot="global-task-row"][data-run-id="a1"] [data-slot="pr-chip"]')!
+    // The first attempt failed and the automatic retry can still answer: no link that changes later.
+    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.projects)?.fetchFailureCount).toBe(1))
+    expect(own().getAttribute('href')).toBeNull()
+
+    const notice = await screen.findByText(/^Project names, tags and links can be incomplete, .*registry unreadable/, {}, { timeout: 4000 })
+    expect(own().getAttribute('href')).toBe('https://github.com/acme/api/pull/42')
+
+    stubArchive()
+    fireEvent.click(within(notice.parentElement!).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(own().getAttribute('href')).toBe('/p/api/tasks/a1/pr/42'))
+    expect(screen.queryByText(/^Project names, tags and links can be incomplete/)).toBeNull()
+  })
+
+  it('keeps the loaded tasks when a later read of them fails and the projects never answered', async () => {
+    stubArchive({ projectsStatus: 500 })
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderPage(client, '/finished?archived=1')
+    await screen.findByText(/^Project names, tags and links can be incomplete/)
+    const loaded = rowIds()
+    expect(loaded).toContain('a1')
+
+    stubArchive({ projectsStatus: 500, indexStatus: 500 })
+    await act(async () => { await client.invalidateQueries({ queryKey: workspaceQueryKeys.runsIndex }) })
+    await waitFor(() => expect(document.body.textContent).toMatch(/task list could not be read again|Tasks across projects did not load/))
+    expect(rowIds()).toEqual(loaded)
+    expect(screen.getByText(/^The task list could not be read again, so it can be old: /)).toBeTruthy()
+  })
+
   it('shows every reference a task has, not just the strongest', async () => {
     stubArchive()
     renderPage(createQueryClient(), '/finished?archived=1')
@@ -1289,8 +1355,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     ).toBe('Settings → Projects')
   })
 
-  it.each([{ indexStatus: 500 }, { projectsStatus: 500 }])('renders the server’s error rather than an empty table for %o', async (failure) => {
-    stubFetch(failure)
+  it('renders the server’s error rather than an empty table when the tasks cannot be read', async () => {
+    stubFetch({ indexStatus: 500 })
     renderPage()
 
     // The query retries a 5xx once with a backoff, so this settles later than the happy paths.
