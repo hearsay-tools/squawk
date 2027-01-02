@@ -11,7 +11,7 @@ Visual target: `hangar` and `intake` in [`docs/mockups/cockpit-concepts/fable-ea
 
 ## Out of scope
 
-- In flight, stages and a step ladder (slice 4). The merge card beside Session (slice 5, [Thread §3](2026-12-28-thread-page.md#3-the-decision-452-px)). The **Ready for review** strip stays in place.
+- In flight, stages and a step ladder (slice 4). The merge card beside Session (slice 5, [Thread §3](2026-12-28-thread-page.md#3-the-decision)). The **Ready for review** strip stays in place.
 - New reads from GitHub: the number of passed checks ("7/9") and "blocked by".
 - A new plugin place. Automations keep their own page.
 - Swipe gestures on a phone. They stay as they are.
