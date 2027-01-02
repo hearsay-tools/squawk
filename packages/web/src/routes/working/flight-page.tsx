@@ -174,11 +174,11 @@ function useFlightLock() {
 }
 
 function LockNotLoaded({ failed, close }: { failed: boolean | undefined; close: () => void }) {
-  return <div className="flex flex-wrap items-center gap-2 text-sm">
+  return <div className="flex items-start gap-2 rounded-xl border border-border bg-card p-4 text-sm">
     {failed
-      ? <><p role="alert">Could not load the task details.</p><Button variant="outline" size="sm" onClick={() => window.location.reload()}>Reload page</Button></>
-      : <p role="status" className="text-muted-foreground">Loading task details…</p>}
-    <Button variant="ghost" size="icon-sm" className="ms-auto" aria-label="Close" title="Close (Esc)" onClick={close}><XIcon aria-hidden="true" /></Button>
+      ? <div className="grid flex-1 justify-items-start gap-2"><p role="alert">Could not load the task details.</p><Button variant="outline" size="sm" onClick={() => window.location.reload()}>Reload page</Button></div>
+      : <p role="status" className="flex-1 text-muted-foreground">Loading task details…</p>}
+    <Button variant="ghost" size="icon-sm" className="-me-2 -my-2 shrink-0" aria-label="Close" title="Close (Esc)" onClick={close}><XIcon aria-hidden="true" /></Button>
   </div>
 }
 

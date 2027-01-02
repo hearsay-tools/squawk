@@ -37,22 +37,19 @@ function page() {
 }
 
 const select = () => fireEvent.click(document.querySelector('[data-flight-key]')!)
-function widen() {
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1440, 900))
-}
 
-// First: a loaded module stays loaded for the rest of the file.
-it('shows the tasks without the lock on a narrow page, which never fetches it', () => {
-  render(page())
+// One test: the module stays loaded once it has arrived, so the order matters.
+it('shows the tasks without the lock, which only a wide page fetches', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const narrow = render(page())
   expect(screen.getByRole('link', { name: 'Task a' })).toBeTruthy()
   expect(lock.load).not.toHaveBeenCalled()
-})
+  narrow.unmount()
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1440, 900))
 
-it('stays in place when the lock does not load, and the panel closes', async () => {
-  widen()
+  // A lock that does not load leaves the page in place, and its panel closes.
   lock.load.mockRejectedValueOnce(new Error('offline'))
-  render(page())
+  const failed = render(page())
   select()
   expect((await screen.findByRole('alert')).textContent).toBe('Could not load the task details.')
   expect(screen.getByRole('button', { name: 'Reload page' })).toBeTruthy()
@@ -60,13 +57,11 @@ it('stays in place when the lock does not load, and the panel closes', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   expect(screen.queryByRole('alert')).toBeNull()
   expect(document.querySelector('[data-slot="flight-dial"]')).toBeTruthy()
-})
+  failed.unmount()
 
-it('fetches the lock before a selection, and shows it when it arrives', async () => {
-  widen()
-  lock.load.mockClear()
+  // The fetch starts before a selection: the server can be away when the user makes one.
   let arrive = () => {}
-  lock.load.mockReturnValueOnce(new Promise(resolve => { arrive = resolve }))
+  lock.load.mockClear().mockReturnValueOnce(new Promise(resolve => { arrive = resolve }))
   render(page())
   await waitFor(() => expect(lock.load).toHaveBeenCalledOnce())
   select()
